@@ -2,13 +2,13 @@
 --
 -- 신고. 회원이 관리자에게만 판 하나나 토론 글 하나를 알린다(개인정보, 비방, 훼손). 내용은 누구나 고칠
 -- 수 있으므로, 신고는 회원이 직접 할 수 없는 일(판·글 숨기기, 차단, 보호)을 부탁하는 길이다. 토론 글
--- 신고 RPC는 `80-discussions.sql`에 있다.
+-- 신고 RPC는 `82-discussion-reports.sql`에 있다.
 
 SET check_function_bodies = false;
 
 -- 신고 한 건. 신고자는 중복과 횟수 제한에만 쓰고, 어떤 RPC도 돌려주지 않는다(관리자에게도). 공개
 -- 기록에는 남기지 않는다. 대상은 판(`revision_id`)이나 토론 글(`post_id`) 하나다. 대상이 지워지면 신고도
--- 지운다. `post_id`의 외래 키는 토론 글 테이블 뒤(`80-discussions.sql` 끝)에 있다.
+-- 지운다. `post_id`의 외래 키는 토론 글 테이블 뒤(`82-discussion-reports.sql`)에 있다.
 CREATE TABLE "private"."reports" (
   "id"                    bigint                   GENERATED ALWAYS AS IDENTITY NOT NULL,
   "revision_id"           bigint,
@@ -140,7 +140,7 @@ REVOKE ALL ON FUNCTION "private"."close_reports"(bigint[], bigint[], text, boole
 
 -- 열린 신고의 대상은 회원에게 보인다. 대상이 보이지 않게 되면 트리거가 신고를 `handled`로 닫는다.
 -- 그래서 숨기기·삭제 RPC는 신고를 몰라도 된다. 되살려도 신고는 다시 열지 않는다. 토론 글의 트리거는
--- `80-discussions.sql`에 있다.
+-- `82-discussion-reports.sql`에 있다.
 
 -- 판을 숨기면 그 판의 신고를 닫는다.
 CREATE OR REPLACE FUNCTION private.close_hidden_revision_reports()
