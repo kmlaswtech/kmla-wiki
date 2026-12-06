@@ -17,6 +17,7 @@ import { clearDraft, loadDraft, saveDraft } from "../storage/drafts";
 import { DocMetaFields } from "./doc-meta-fields";
 import { EditorDialogs } from "./editor-dialogs";
 import type { EditorRequest } from "./editor-ui";
+import { uploadImagesInto } from "./image-uploads";
 import { PresetStart } from "./preset-start";
 import { ProfileEditor } from "./profile-editor";
 import { Toolbar } from "./toolbar";
@@ -30,13 +31,11 @@ import {
 } from "~/features/images";
 import {
   docToText,
-  EMPTY_CAPTION,
   emptyDoc,
   extractRefs,
   getSection,
   isBlank,
   namespaceOf,
-  NODE,
   pageHref,
   sectionScrollState,
   starterProfile,
@@ -318,21 +317,21 @@ export function EditorForm({
   useEffect(() => {
     if (!lookup) return;
     let cancelled = false;
-    void resolveBody(lookup).then(
-      (next) => !cancelled && setResolved(next),
-      () => undefined,
-    );
-    void resolveImages(lookup).then(
-      (next) =>
-        !cancelled && setImages((known) => new Map([...known, ...next])),
-      () => undefined,
-    );
+    // 이미지는 틀 본문을 받은 뒤에 묻는다. 틀 안에 이미지가 있는지 그때 알 수 있다.
+    void resolveBody(lookup)
+      .then(async (next) => {
+        if (cancelled) return;
+        setResolved(next);
+        const found = await resolveImages(lookup, next.templates.values());
+        if (!cancelled) setImages((known) => new Map([...known, ...found]));
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, [lookup]);
 
-  /** 이미지 한 장을 올리고 미리보기 정보를 기억한다. 실패하면 알리고 `null`. */
+  /** 이미지 한 장을 올리고 미리보기 정보를 기억한다. 실패하면 던진다. */
   async function uploadOne(file: File) {
     setUploading((count) => count + 1);
     try {
@@ -345,36 +344,24 @@ export function EditorForm({
         }),
       );
       return uploaded;
-    } catch (caught) {
-      toast.error(
-        caught instanceof Error
-          ? caught.message
-          : "이미지를 올리지 못했습니다.",
-      );
-      return null;
     } finally {
       setUploading((count) => count - 1);
     }
   }
 
-  /** 고른·붙여넣은·끌어놓은 이미지를 한 장씩 올려 그 편집기의 커서 자리에 넣는다. */
+  /** 고른·붙여넣은·끌어놓은 이미지를 올려 그 편집기의 커서 자리에 넣는다. */
   async function insertImages(files: File[], part: "body" | "profile") {
-    for (const file of files) {
-      const uploaded = await uploadOne(file);
-      if (!uploaded) continue;
-      // 올리는 동안 프로필을 뺐을 수 있다. 그러면 본문에 넣는다.
-      const into = (part === "profile" && profileEditorRef.current) || editor;
-      into
-        ?.chain()
-        .focus()
-        .leaveCaption()
-        .insertContent({
-          type: NODE.image,
-          attrs: { id: uploaded.id, alt: uploaded.alt, size: "small" },
-          content: [...EMPTY_CAPTION],
-        })
-        .run();
-    }
+    const start = (part === "profile" && profileEditorRef.current) || editor;
+    if (!start) return;
+    await uploadImagesInto({
+      editor: start,
+      // 올리는 동안 프로필을 뺐으면 본문에 넣는다.
+      fallback: () => editor,
+      files,
+      upload: uploadOne,
+      notify: (level, message) =>
+        level === "info" ? toast.info(message) : toast.error(message),
+    });
   }
 
   /** 편집기와 문서 정보를 주어진 문서로 되돌린다(임시 저장 버리기). */
