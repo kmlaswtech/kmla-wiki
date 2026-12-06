@@ -50,6 +50,20 @@ jobs:
       - name: Check migration order
         run: node scripts/check-migration-order.mjs HEAD^1 HEAD
 
+      # An agent cannot read a large schema file in one pass and then misses
+      # helpers and grants in the part it did not read.
+      - name: Check schema file size
+        run: |
+          status=0
+          for file in supabase/schemas/*.sql; do
+            lines=$(wc -l < "$file")
+            if (( lines > 800 )); then
+              echo "::error file=$file::$file has $lines lines (limit 800). Split it by sub-domain (see supabase/AGENTS.md)."
+              status=1
+            fi
+          done
+          exit $status
+
   # Database checks and E2E share one local Supabase stack: starting it is the
   # slowest step, so it runs once.
   db:
