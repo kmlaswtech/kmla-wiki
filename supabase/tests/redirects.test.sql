@@ -145,6 +145,7 @@ select is(public.get_page_view('사라짐') #>> '{redirect,state}', 'missing',
 select logout();
 
 -- ── 이동이 넘겨주기를 정리한다 ───────────────────────────────────────────────
+select pg_temp.forget_recent_writes();
 select login(:alice);
 select page_id as outing_id from public.save_revision('외출', null, wiki('외출 본문')) \gset
 select page_id as alias_id from public.save_revision('외출 신청', null, wiki('#넘겨주기 [[외출]]')) \gset
