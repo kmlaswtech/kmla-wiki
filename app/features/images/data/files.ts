@@ -1,11 +1,25 @@
 import { compressImage, getImageDimensions } from "~/shared/lib/image/compress";
 import { randomUUID } from "~/shared/lib/random-uuid";
 import { getSupabase } from "~/shared/supabase/client";
-import { unwrap } from "~/shared/supabase/errors";
+import { isStorageRefusal, unwrap } from "~/shared/supabase/errors";
 
 const BUCKET = "wiki-images";
 /** 받아 둔 이미지를 두는 Cache Storage의 이름. 로그아웃할 때 통째로 지운다. */
 const CACHE_NAME = "wiki-images-v1";
+
+/**
+ * 올리기 정책이 거부했다. 같은 묶음의 다른 파일도 거부될 것이므로, 부르는 쪽은 나머지를 멈추고
+ * 한 번만 알린다.
+ */
+export class ImageUploadRefused extends Error {
+  constructor(options?: ErrorOptions) {
+    super(
+      "이미지를 올릴 수 없습니다. 오늘 올릴 수 있는 수(50장)를 넘었거나 편집 권한이 없습니다.",
+      options,
+    );
+    this.name = "ImageUploadRefused";
+  }
+}
 
 export interface UploadedImage {
   id: string;
@@ -46,7 +60,14 @@ export async function uploadImage(file: File): Promise<UploadedImage> {
     cacheControl: "31536000",
     upsert: false,
   });
-  if (error) throw new Error("이미지를 올리지 못했습니다.", { cause: error });
+  if (error) {
+    // 올리기 정책이 막았다: 하루 상한이거나 편집 권한이 없다. 둘을 가르려면 요청이 한 번 더 들어
+    // 문구를 넓게 쓴다.
+    if (isStorageRefusal(error)) {
+      throw new ImageUploadRefused({ cause: error });
+    }
+    throw new Error("이미지를 올리지 못했습니다.", { cause: error });
+  }
 
   unwrap(
     await supabase.rpc("register_image", {

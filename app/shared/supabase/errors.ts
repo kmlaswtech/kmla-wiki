@@ -43,6 +43,19 @@ export function unwrap<T>(result: {
   return result.data as T;
 }
 
+/**
+ * Storage가 정책(RLS)으로 거부했나. 오류 문구에는 기대지 않고 상태를 본다. 예전 Storage 서버는 HTTP
+ * 400에 본문의 `statusCode: "403"`으로 알렸으므로 둘 다 본다.
+ */
+export function isStorageRefusal(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { status, statusCode } = error as {
+    status?: unknown;
+    statusCode?: unknown;
+  };
+  return status === 403 || String(statusCode) === "403";
+}
+
 export function isWikiError(error: unknown, code?: string): error is WikiError {
   return (
     error instanceof WikiError && (code === undefined || error.code === code)

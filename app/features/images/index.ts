@@ -1,5 +1,10 @@
 export { WikiImage } from "./components/wiki-image";
-export { clearImageCache, uploadImage, type UploadedImage } from "./data/files";
+export {
+  clearImageCache,
+  ImageUploadRefused,
+  uploadImage,
+  type UploadedImage,
+} from "./data/files";
 export {
   resolveImages,
   toImageMap,

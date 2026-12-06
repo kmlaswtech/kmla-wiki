@@ -365,12 +365,12 @@ const CAPTION_CONTENT = `(${NODE.text} | ${NODE.hardBreak} | ${NODE.footnote} | 
 const MEDIA_TYPES: readonly string[] = [NODE.image, NODE.youtube];
 
 /** 위치가 캡션 글자 안인가. */
-function inCaption($pos: ResolvedPos): boolean {
+export function inCaption($pos: ResolvedPos): boolean {
   return $pos.parent.type.name === NODE.caption;
 }
 
 /** 이 위치를 감싼 이미지·영상의 깊이. 없으면 `null`. */
-function mediaDepth($pos: ResolvedPos): number | null {
+export function mediaDepth($pos: ResolvedPos): number | null {
   for (let depth = $pos.depth; depth > 0; depth--) {
     if (MEDIA_TYPES.includes($pos.node(depth).type.name)) return depth;
   }

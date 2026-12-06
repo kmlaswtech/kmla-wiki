@@ -373,6 +373,35 @@ GRANT EXECUTE ON FUNCTION "public"."random_page"() TO "postgres";
 
 REVOKE ALL ON FUNCTION "public"."random_page"() FROM PUBLIC, "anon";
 
+-- 본문이 끼워 넣는 틀 문서(틀 안의 틀은 3단계까지). 틀 본문(`resolve_body`)과 틀 안의
+-- 이미지(`resolve_images`)가 같은 틀 목록을 쓰게 한 곳에 둔다.
+CREATE OR REPLACE FUNCTION private.body_template_ids (
+  p_body jsonb
+)
+  RETURNS SETOF bigint
+  LANGUAGE sql
+  STABLE
+  SET search_path TO ''
+  AS $function$
+  with recursive templates as (
+    select page.id, 1 as depth
+    from private.extract_refs(p_body) as ref
+    join public.pages as page on page.title_key = lower(ref.target)
+    where ref.kind = 'template'
+    union
+    select page.id, templates.depth + 1
+    from templates
+    join public.page_refs as ref on ref.from_page_id = templates.id and ref.kind = 'template'
+    join public.pages as page on page.title_key = ref.target_key
+    where templates.depth < 3
+  )
+  select distinct templates.id from templates;
+$function$;
+
+GRANT EXECUTE ON FUNCTION "private"."body_template_ids"(jsonb) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "private"."body_template_ids"(jsonb) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION public.resolve_body (
   p_body jsonb
 )
@@ -381,24 +410,14 @@ CREATE OR REPLACE FUNCTION public.resolve_body (
   STABLE
   SET search_path TO ''
   AS $function$
-  with recursive body_refs as (
+  with body_refs as (
     select ref.kind, lower(ref.target) as target_key
     from private.extract_refs(p_body) as ref
   ),
-  templates as (
-    select page.id, page.title, page.title_key, 1 as depth
-    from body_refs
-    join public.pages as page on page.title_key = body_refs.target_key
-    where body_refs.kind = 'template'
-    union
-    select page.id, page.title, page.title_key, templates.depth + 1
-    from templates
-    join public.page_refs as ref on ref.from_page_id = templates.id and ref.kind = 'template'
-    join public.pages as page on page.title_key = ref.target_key
-    where templates.depth < 3
-  ),
   template_ids as (
-    select distinct templates.id, templates.title, templates.title_key from templates
+    select page.id, page.title, page.title_key, page.current_revision_id
+    from private.body_template_ids(p_body) as template (id)
+    join public.pages as page on page.id = template.id
   ),
   all_refs as (
     select body_refs.kind, body_refs.target_key from body_refs
@@ -411,8 +430,7 @@ CREATE OR REPLACE FUNCTION public.resolve_body (
     'templates', coalesce((
       select jsonb_agg(jsonb_build_object('title', template_ids.title, 'body', revision.body))
       from template_ids
-      join public.pages as page on page.id = template_ids.id
-      join public.revisions as revision on revision.id = page.current_revision_id
+      join public.revisions as revision on revision.id = template_ids.current_revision_id
     ), '[]'::jsonb),
     'existing', coalesce((
       select jsonb_agg(distinct page.title_key)
