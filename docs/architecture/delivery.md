@@ -39,6 +39,15 @@ CI는 merge를 막지 않고 결과만 알린다.
 - `release-tag.yml`: `main`에 들어온 커밋에 KST 날짜 태그(`v2026.11.17`, 같은 날 두 번째부터
   `.2`)를 붙인다.
 
+## 의존성 업데이트
+
+`.github/dependabot.yml`이 매주 수요일에 npm 패키지와 워크플로 action의 버전 업데이트 PR을 `dev`로
+연다. KMLA Online 저장소와 같은 방식이다.
+
+- Dependabot 보안 업데이트 PR 기능은 저장소 설정에서 꺼 두었다. 그 PR은 늘 GitHub 기본
+  브랜치(`main`)로 열리고 `target-branch`를 따르지 않아서, `source-branch` 검사에 막힌다.
+- 보안 경고는 계속 온다. 수정은 주간 PR로 들어오고, 급한 것은 `dev`로 손수 PR을 연다.
+
 ## 배포
 
 KMLA Online 저장소와 같은 구조다. 배포는 GitHub Actions에서만 한다. Vercel 프로젝트는 GitHub에
