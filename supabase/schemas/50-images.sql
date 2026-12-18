@@ -4,6 +4,32 @@
 
 SET check_function_bodies = false;
 
+-- 하루 상한. 사람은 닿지 않는 수다. Storage 1GB를 스크립트로 채우는 것을 막는다. 올리기 정책이
+-- 부르므로, 등록(`register_image`)을 거치지 않은 업로드도 센다. 정책 안에서는 부르는 사람의 권한으로
+-- 다른 객체를 볼 수 없어 definer로 센다.
+--
+-- 대략의 상한이다. 동시에 올린 파일은 서로를 보지 못해 몇 장 넘을 수 있다(편집기는 3장씩 함께
+-- 올린다). 등록에 실패한 업로드도 용량을 쓰므로 센다. owner_id 인덱스가 없어 버킷을 훑지만, 수천
+-- 장까지는 가볍다.
+CREATE OR REPLACE FUNCTION private.can_upload_image ()
+  RETURNS boolean
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+  select private.is_admin() or (
+    select count(*) from storage.objects as object
+    where object.bucket_id = 'wiki-images'
+      and object.owner_id = (select auth.uid())::text
+      and object.created_at > now() - interval '1 day'
+  ) < 50;
+$function$;
+
+GRANT EXECUTE ON FUNCTION "private"."can_upload_image"() TO "authenticated";
+
+REVOKE ALL ON FUNCTION "private"."can_upload_image"() FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION public.mark_image_deleted (
   p_image_id uuid
 )
@@ -56,15 +82,8 @@ begin
     raise exception 'uploaded object not found' using errcode = 'WK006';
   end if;
 
-  -- 사람은 닿지 않는 상한. Storage 1GB를 스크립트로 채우는 것을 막는다.
-  if not private.is_admin() and (
-    select count(*) from private.image_uploaders as uploaded
-    where uploaded.member_id = v_member_id
-      and uploaded.created_at > now() - interval '1 day'
-  ) >= 50 then
-    raise exception 'too many images' using errcode = 'WK005', detail = 'images';
-  end if;
-
+  -- 하루 상한은 올리기 정책(`private.can_upload_image`)이 건다. 등록하지 않고 올리기만 해도
+  -- 용량을 쓰므로 여기서 세면 늦다.
   insert into public.images (id, storage_path, width, height, bytes)
   values (p_image_id, v_object.name, p_width, p_height, coalesce(v_object.bytes, 0))
   on conflict (id) do nothing;
@@ -98,8 +117,14 @@ CREATE OR REPLACE FUNCTION public.resolve_images (
   )), '[]'::jsonb)
   from public.images as image
   where image.deleted_at is null
-    and image.id::text in (
-      select ref.target from private.extract_refs(p_body) as ref where ref.kind = 'image'
+    -- uuid로 비교해 기본 키 인덱스를 쓴다. 이미지 참조는 `extract_refs`가 uuid 꼴만 낸다.
+    and image.id in (
+      select ref.target::uuid from private.extract_refs(p_body) as ref where ref.kind = 'image'
+      -- 끼워 넣은 틀 안의 이미지도 본문과 함께 그려진다.
+      union all
+      select ref.target_key::uuid
+      from private.body_template_ids(p_body) as template (id)
+      join public.page_refs as ref on ref.from_page_id = template.id and ref.kind = 'image'
     );
 $function$;
 
@@ -159,21 +184,24 @@ CREATE TABLE "private"."image_uploaders" (
 ALTER TABLE "private"."image_uploaders"
   ENABLE ROW LEVEL SECURITY;
 
-CREATE INDEX image_uploaders_member_idx ON private.image_uploaders USING btree (member_id, created_at DESC);
+-- 회원 행을 지울 때 cascade가 찾는다. 하루 상한은 이 표가 아니라 `storage.objects`를 센다.
+CREATE INDEX image_uploaders_member_idx ON private.image_uploaders USING btree (member_id);
 
 CREATE POLICY "wiki_images_delete" ON "storage"."objects"
   FOR DELETE
   TO "authenticated"
   USING (((bucket_id = 'wiki-images'::text) AND ( SELECT private.is_admin() AS is_admin)));
 
--- 올리기: 편집 권한이 있고 경로가 규칙에 맞을 때만. 덮어쓰기(UPDATE)는 정책이 없어 막힌다.
+-- 올리기: 편집 권한이 있고, 경로가 규칙에 맞고, 하루 상한 안일 때만. 덮어쓰기(UPDATE)는 정책이
+-- 없어 막힌다.
 CREATE POLICY "wiki_images_insert" ON "storage"."objects"
   FOR INSERT
   TO "authenticated"
   WITH
     CHECK
     (((bucket_id = 'wiki-images'::text) AND ( SELECT private.can_edit() AS can_edit) AND (name ~
-    '^[0-9]{4}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$'::text)));
+    '^[0-9]{4}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$'::text) AND
+    ( SELECT private.can_upload_image() AS can_upload_image)));
 
 CREATE POLICY "wiki_images_select" ON "storage"."objects"
   FOR SELECT

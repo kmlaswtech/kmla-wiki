@@ -113,3 +113,8 @@ begin
   perform set_config('request.jwt.claims', '', true);
 end;
 $$;
+
+-- 예시 문서의 판은 하루 전에 쓴 것으로 둔다. 저장 빈도 상한(`check_write_limits`, 10분 20회)에
+-- 들어가지 않게 해, 개발과 E2E에서 alice가 바로 저장할 수 있게 한다. 예시 문서가 20개를 넘으면 위의
+-- 저장 자체가 상한에 걸린다.
+update private.revision_authors set created_at = now() - interval '1 day';

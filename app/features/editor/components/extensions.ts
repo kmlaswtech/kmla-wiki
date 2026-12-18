@@ -13,6 +13,7 @@ import {
   Youtube,
 } from "../model/schema";
 import type { EditorRequest } from "./editor-ui";
+import { ImageUploads } from "./image-uploads";
 import {
   FoldView,
   FootnoteView,
@@ -283,5 +284,6 @@ export function editorExtensions(options: WikiEditorOptions): AnyExtension[] {
     MissingLinks.configure({ isMissing: options.isMissing }),
     OpenLinkOnModClick,
     EmptyCaption,
+    ImageUploads,
   ];
 }

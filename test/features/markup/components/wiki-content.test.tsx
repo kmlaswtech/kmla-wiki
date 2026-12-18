@@ -465,6 +465,36 @@ describe("profile", () => {
     ]);
   });
 
+  it("draws the text before the first heading above the table of contents", () => {
+    const body = (headings: string[]) =>
+      doc(
+        para(text("머리말")),
+        ...headings.flatMap((name) => [heading(2, name), para(text(name))]),
+      );
+    const order = (content: WikiDoc) => {
+      const { unmount } = render(
+        <MemoryRouter>
+          <WikiContent
+            withToc
+            document={parseWiki(content)}
+            existing={new Set()}
+            beforeBody={<nav data-testid="toc" />}
+          />
+        </MemoryRouter>,
+      );
+      const position = screen
+        .getByText("머리말")
+        .compareDocumentPosition(screen.getByTestId("toc"));
+      unmount();
+      return position;
+    };
+    expect(order(body(["가", "나", "다"]))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    // 목차를 그리지 않는 문서(제목이 적다)는 나누지 않는다.
+    expect(order(body(["가"]))).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+  });
+
   it("does not draw the profile of a template preview", () => {
     render(
       <MemoryRouter>

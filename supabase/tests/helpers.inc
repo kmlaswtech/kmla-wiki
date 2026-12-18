@@ -57,6 +57,14 @@ $$;
 
 grant execute on function public.login(uuid), public.logout() to authenticated;
 
+-- 지금까지 쓴 판을 저장 빈도 상한(`check_write_limits`)의 창 밖으로 보낸다. 테스트 파일은 한
+-- 트랜잭션이라 `now()`가 멈춰 있어, 저장이 많은 파일은 상한에 닿는다. postgres로(logout 뒤에) 부른다.
+create function pg_temp.forget_recent_writes() returns void
+language sql
+as $$
+  update private.revision_authors set created_at = now() - interval '1 day';
+$$;
+
 -- 테스트용 문서 만들기. 짧은 글로 본문 JSON을 쓴다(편집기가 내놓는 모양과 같다).
 --   * 줄마다 문단 하나. 빈 줄은 건너뛴다. 아무 글도 없으면 빈 문단 하나.
 --   * `[[대상]]`, `[[대상|보이는 글]]`은 위키 링크, `[[분류:이름]]`은 문서 분류.

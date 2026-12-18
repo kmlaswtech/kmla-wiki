@@ -372,20 +372,74 @@ select is_empty($$select 1 from public.revisions$$, 'no revisions');
 select is_empty($$select 1 from public.page_refs$$, 'and no references');
 select logout();
 
--- ── 저장 빈도 상한 ───────────────────────────────────────────────────────────
-with written as (
-  insert into public.revisions (page_id, body, author_pseudonym, kind, text_size, text_added, text_removed)
-  select :p1, wiki('x'), '익명#000000', 'edit', 1, 0, 0 from generate_series(1, 60)
-  returning id
-)
-insert into private.revision_authors (revision_id, member_id)
-select written.id, (select id from private.members where kmla_profile_id = 9001)
-from written;
-
+-- ── 분류의 문서 템플릿 ─────────────────────────────────────────────────────────
 select login(:alice);
-select throws_ok(
-  $$select * from public.save_revision('상한 시험', null, wiki('x'))$$, 'WK005', null,
-  'sixty saves in ten minutes trips the safety limit');
+select public.save_revision('분류:템플릿 분류', null, wiki('분류 문서'));
+select public.save_revision('템플릿 분류 문서', null, wiki('본문 [[분류:템플릿 분류]]'));
+select public.save_revision('위키:템플릿/템플릿 분류', null, wiki('템플릿 [[분류:템플릿 분류]]'));
+
+select is(
+  public.get_page_view('분류:템플릿 분류') -> 'members',
+  '["템플릿 분류 문서"]'::jsonb,
+  'a category lists its pages without its presets');
+select is(
+  public.get_page_view('분류:템플릿 분류') -> 'presets',
+  '["위키:템플릿/템플릿 분류"]'::jsonb,
+  'a category lists its presets apart');
+select is(
+  public.get_page_view('템플릿 분류 문서') -> 'presets',
+  '[]'::jsonb,
+  'a page that is not a category has no presets');
+select logout();
+
+-- ── 저장 빈도 상한: 10분 20회, 1시간 90회 ──────────────────────────────────────
+-- 위에서 쓴 판은 창 밖으로 보낸다. 판 수는 아래에서 정확히 맞춘다.
+select pg_temp.forget_recent_writes();
+
+create function pg_temp.written_by_alice(p_count integer, p_ago interval) returns void
+language sql as $$
+  with written as (
+    insert into public.revisions (page_id, body, author_pseudonym, kind, text_size, text_added, text_removed)
+    select (select id from public.pages order by id limit 1), wiki('x'), '익명#000000', 'edit', 1, 0, 0
+    from generate_series(1, p_count)
+    returning id
+  )
+  insert into private.revision_authors (revision_id, member_id, created_at)
+  select written.id, (select id from private.members where kmla_profile_id = 9001), now() - p_ago
+  from written;
+$$;
+
+select pg_temp.written_by_alice(19, interval '0');
+select login(:alice);
+select lives_ok($$select * from public.save_revision('상한 시험 1', null, wiki('스물'))$$,
+  'the twentieth save in ten minutes goes through');
+select throws_ok($$select * from public.save_revision('상한 시험 2', null, wiki('스물하나'))$$,
+  'WK005', null, 'the twenty-first save in ten minutes trips the short limit');
+select logout();
+
+-- 20번을 30분 전으로 보낸다. 10분 창은 비고, 1시간 창에는 20번이 남는다.
+update private.revision_authors set created_at = now() - interval '30 minutes'
+where member_id = (select id from private.members where kmla_profile_id = 9001)
+  and created_at > now() - interval '1 minute';
+select pg_temp.written_by_alice(69, interval '30 minutes');
+select login(:alice);
+select lives_ok($$select * from public.save_revision('상한 시험 3', null, wiki('아흔'))$$,
+  'the ninetieth save in an hour goes through');
+select logout();
+-- 방금 쓴 판도 30분 전으로 보낸다. 다음 거부는 10분 창이 아니라 1시간 창 때문이어야 한다.
+update private.revision_authors set created_at = now() - interval '30 minutes'
+where member_id = (select id from private.members where kmla_profile_id = 9001)
+  and created_at > now() - interval '1 minute';
+select login(:alice);
+select throws_ok($$select * from public.save_revision('상한 시험 4', null, wiki('아흔하나'))$$,
+  'WK005', null, 'the ninety-first save in an hour trips the long limit');
+select logout();
+
+update private.revision_authors set created_at = now() - interval '61 minutes'
+where member_id = (select id from private.members where kmla_profile_id = 9001);
+select login(:alice);
+select lives_ok($$select * from public.save_revision('상한 시험 5', null, wiki('한 시간 뒤'))$$,
+  'saves older than an hour do not count');
 select logout();
 
 select * from finish();

@@ -98,6 +98,15 @@ select is(
   '[{"id": "0b9f4c1e-8a57-4c8f-9b0a-1f2e3d4c5b6a", "path": "2026/0b9f4c1e-8a57-4c8f-9b0a-1f2e3d4c5b6a.webp", "width": 800, "height": 600}]'::jsonb,
   'the page view carries the images its body uses'
 );
+select lives_ok(
+  $$select public.save_revision('틀:사진틀', null,
+    '{"type":"doc","content":[{"type":"image","attrs":{"id":"0b9f4c1e-8a57-4c8f-9b0a-1f2e3d4c5b6a","alt":""}}]}', '')$$,
+  'a template can show an image');
+select is(
+  public.resolve_images('{"type":"doc","content":[{"type":"template","attrs":{"name":"사진틀","args":[]}}]}'),
+  '[{"id": "0b9f4c1e-8a57-4c8f-9b0a-1f2e3d4c5b6a", "path": "2026/0b9f4c1e-8a57-4c8f-9b0a-1f2e3d4c5b6a.webp", "width": 800, "height": 600}]'::jsonb,
+  'a body resolves the images inside the templates it uses'
+);
 select throws_ok($$select * from private.image_uploaders$$, '42501', null,
   'who uploaded an image is not readable');
 select throws_ok(format($$select public.mark_image_deleted(%L)$$, :img1), '42501', null,
@@ -105,20 +114,27 @@ select throws_ok(format($$select public.mark_image_deleted(%L)$$, :img1), '42501
 select logout();
 
 -- ── 하루 상한 ────────────────────────────────────────────────────────────────
-with made as (
-  insert into public.images (id, storage_path, width, height, bytes)
-  select gen_random_uuid(), 'x/' || n, 1, 1, 1 from generate_series(1, 50) as n
-  returning id
-)
-insert into private.image_uploaders (image_id, member_id)
-select made.id, (select id from private.members where kmla_profile_id = 9001) from made;
+-- 등록하지 않고 올리기만 한 객체도 센다. 앨리스는 위에서 한 장을 올렸다.
+insert into storage.objects (bucket_id, name, owner_id)
+select 'wiki-images', 'x/' || n, '00000000-0000-0000-0000-0000000000a1'
+from generate_series(1, 49) as n;
 
-insert into storage.objects (bucket_id, name, owner_id, metadata)
-values ('wiki-images', '2026/1b9f4c1e-8a57-4c8f-9b0a-1f2e3d4c5b6a.webp',
-        '00000000-0000-0000-0000-0000000000a1', '{"size": 1}');
 select login(:alice);
-select throws_ok(format($$select public.register_image(%L, 1, 1)$$, :img2), 'WK005', null,
-  'fifty images in a day trips the safety limit');
+select throws_ok(
+  $$insert into storage.objects (bucket_id, name, owner_id)
+    values ('wiki-images', '2026/1b9f4c1e-8a57-4c8f-9b0a-1f2e3d4c5b6a.webp',
+            '00000000-0000-0000-0000-0000000000a1')$$,
+  '42501', null, 'fifty uploads in a day trip the safety limit, registered or not');
+select logout();
+
+update storage.objects set created_at = now() - interval '2 days'
+where bucket_id = 'wiki-images' and name like 'x/%';
+select login(:alice);
+select lives_ok(
+  $$insert into storage.objects (bucket_id, name, owner_id)
+    values ('wiki-images', '2026/1b9f4c1e-8a57-4c8f-9b0a-1f2e3d4c5b6a.webp',
+            '00000000-0000-0000-0000-0000000000a1')$$,
+  'uploads older than a day do not count');
 select logout();
 
 select login(:admin);
