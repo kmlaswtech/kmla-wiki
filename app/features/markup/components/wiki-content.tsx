@@ -75,8 +75,9 @@ interface WikiContentProps {
    */
   embedded?: boolean;
   /**
-   * 본문 앞에 그릴 것(문서 보기의 목차). 프로필이 있으면 프로필 왼쪽에 나란히 둔다. 본문
-   * 규칙(`.wiki-content`) 밖에 그린다.
+   * 본문 앞에 그릴 것(문서 보기의 목차). 목차가 있는 문서에서는 첫 제목 앞의 글(머리말) 아래,
+   * 첫 제목 위에 온다. 프로필이 있으면 프로필 왼쪽에 나란히 둔다. 본문 규칙(`.wiki-content`) 밖에
+   * 그린다.
    */
   beforeBody?: ReactNode;
   className?: string;
@@ -134,8 +135,21 @@ export function WikiContent({
       );
     };
 
+    // 목차를 그리는 문서는 나무위키처럼 첫 제목 앞의 글(머리말)을 목차 위에 둔다. 목차가 없는
+    // 문서는 나눌 것이 없다.
+    const firstHeading = document.blocks.findIndex((block) => block.heading);
+    const leadCount = withToc && numbers && firstHeading > 0 ? firstHeading : 0;
+    const lead =
+      leadCount > 0 ? (
+        <div className="wiki-content wiki-lead">
+          {document.blocks
+            .slice(0, leadCount)
+            .map((block, index) => renderBlock(block.node, index, context))}
+        </div>
+      ) : null;
+
     const body = withToc
-      ? renderSections(document.blocks, context, renderHeading)
+      ? renderSections(document.blocks.slice(leadCount), context, renderHeading)
       : document.blocks.map((block, index) =>
           block.heading
             ? renderHeading(block, index)
@@ -174,7 +188,7 @@ export function WikiContent({
         ) : null}
       </>
     );
-    return { profile, rest };
+    return { profile, lead, rest };
   }, [document, existing, sectionEditHref, renderImage, withToc, embedded]);
 
   const root = useRef<HTMLDivElement>(null);
@@ -183,9 +197,11 @@ export function WikiContent({
 
   return (
     <div ref={root} className={className}>
+      {content.lead}
       {content.profile ? (
-        // 나무위키처럼 프로필은 오른쪽, 목차는 그 왼쪽에 나란히 둔다. 본문은 프로필이 끝난 뒤에
-        // 온다(본문이 프로필 옆으로 흐르지 않는다). 좁은 화면은 프로필, 목차, 본문 순서로 쌓는다.
+        // 나무위키처럼 프로필은 오른쪽, 목차는 그 왼쪽에 윗선을 맞춰 나란히 둔다. 첫 제목부터는
+        // 프로필이 끝난 뒤에 온다(프로필 옆으로 흐르지 않는다). 좁은 화면은 머리말, 프로필, 목차,
+        // 본문 순서로 쌓는다.
         <div className="wiki-head">
           {content.profile}
           {beforeBody}

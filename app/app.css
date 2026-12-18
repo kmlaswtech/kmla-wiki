@@ -646,9 +646,10 @@
     text-decoration-style: dotted;
   }
 
-  /* 프로필(`WikiContent`, `features/markup/model/profile.ts`). 나무위키처럼 프로필은 오른쪽, 목차는
-   * 그 왼쪽에 나란히 두고, 본문은 프로필이 끝난 뒤에 온다. 폰에서는 옆에 둘 자리가 없으므로 프로필,
-   * 목차, 본문 순서로 쌓는다. */
+  /* 프로필(`WikiContent`, `features/markup/model/profile.ts`). 머리말(첫 제목 앞의 글)은 맨 위에 본문
+   * 너비로 두고, 그 아래에 나무위키처럼 프로필은 오른쪽, 목차는 그 왼쪽에 윗선을 맞춰 나란히 둔다.
+   * 첫 제목부터는 프로필이 끝난 뒤에 온다. 폰에서는 옆에 둘 자리가 없으므로 머리말, 프로필, 목차,
+   * 본문 순서로 쌓는다. */
   /* 아래 여백은 본문 첫 제목이 프로필에 붙어 보이지 않을 만큼 둔다. */
   .wiki-head {
     @apply mt-4 mb-8 flex flex-col gap-4;
@@ -656,6 +657,11 @@
   /* 목차 자체의 위아래 여백(`my-4` 유틸리티)은 머리 줄의 여백이 대신한다. */
   .wiki-head > nav {
     @apply my-0!;
+  }
+  /* 프로필 표의 위 여백을 없애 옆의 목차와 윗선을 맞춘다. 본문의 표 여백 규칙이
+   * `.wiki-content > :first-child`보다 뒤에 있어 그 규칙으로는 지워지지 않는다. */
+  .wiki-profile > .wiki-table-scroll:first-child {
+    @apply mt-0;
   }
   @media (width >= 40rem) {
     .wiki-head {
