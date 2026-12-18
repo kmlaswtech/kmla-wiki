@@ -142,9 +142,11 @@ test("문서를 만들고, 고치고, 기록에서 내 판을 본다", async ({ 
   ).toContainText("고친");
   await page.getByRole("button", { name: "저장" }).click();
 
-  await expect(page.locator(".wiki-content")).toContainText("고친 나 내용");
-  await expect(page.locator(".wiki-content")).toContainText("가 내용");
-  await expect(page.locator(".wiki-content")).toContainText("다 내용");
+  // 첫 제목 앞의 글은 목차 위에 따로 있다. 문단은 그 아래(마지막) 본문에 있다.
+  const sections = page.locator(".wiki-content").last();
+  await expect(sections).toContainText("고친 나 내용");
+  await expect(sections).toContainText("가 내용");
+  await expect(sections).toContainText("다 내용");
 
   // 기록: 두 판, 내 판 표시, 가명.
   await page.getByRole("link", { name: "기록", exact: true }).click();
@@ -170,8 +172,8 @@ test("문서를 만들고, 고치고, 기록에서 내 판을 본다", async ({ 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("사유 (선택)").fill("시험 되돌림");
   await dialog.getByRole("button", { name: "되돌리기", exact: true }).click();
-  await expect(page.locator(".wiki-content")).toContainText("나 내용");
-  await expect(page.locator(".wiki-content")).not.toContainText("고친 나 내용");
+  await expect(sections).toContainText("나 내용");
+  await expect(sections).not.toContainText("고친 나 내용");
 
   await page.getByRole("link", { name: "기록", exact: true }).click();
   await expect(rows.first()).toContainText(/r\d+ 판으로 되돌림: 시험 되돌림/);
