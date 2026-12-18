@@ -139,8 +139,8 @@ select throws_ok(format($$select public.revert_and_hide_revision(%s, '사유')$$
 select logout();
 
 select results_eq(
-  format($$select (select body from public.revisions where id = page.current_revision_id)
-                    = (select body from public.revisions where id = %s),
+  format($$select private.revision_body(page.current_revision_id)
+                    = private.revision_body(%s),
                   page.deleted_at is null
            from public.pages as page where page.id = %s$$, :c1, :p3),
   $$values (true, true)$$,
@@ -148,7 +148,7 @@ select results_eq(
 );
 select results_eq(
   format($$select page.deleted_at is not null,
-                  (select body from public.revisions where id = page.current_revision_id) = private.empty_doc()
+                  private.revision_body(page.current_revision_id) = private.empty_doc()
            from public.pages as page where page.id = %s$$, :p4),
   $$values (true, true)$$,
   'a page with no earlier visible revision is deleted with an empty body'

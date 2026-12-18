@@ -55,7 +55,8 @@ select lives_ok(
 select page_id as legacy_id from public.save_revision('옛 넘겨주기', null, wiki('옛 본문')) \gset
 select logout();
 update public.revisions
-   set body = wiki('#넘겨주기 [[기숙사]]') || jsonb_build_object('content', wiki('옛 본문') -> 'content')
+   set head_id = (private.store_blocks(page_id, jsonb_build_array(wiki('#넘겨주기 [[기숙사]]') - 'content')))[1],
+       block_ids = private.store_blocks(page_id, wiki('옛 본문') -> 'content')
  where page_id = :legacy_id;
 select login(:alice);
 select lives_ok(
