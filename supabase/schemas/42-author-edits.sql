@@ -339,10 +339,10 @@ CREATE OR REPLACE FUNCTION private.bulk_revert_plan (
     case
       when planned.deleted_at is not null then 'deleted'
       when not planned.current_is_bad then
-        case when before_rev.body = current_rev.body then 'clean' else 'conflict' end
+        case when private.revision_body(before_rev.id) = private.revision_body(current_rev.id) then 'clean' else 'conflict' end
       when planned.restore_id is null then 'delete'
       when restore_rev.hidden_at is not null then 'hidden'
-      when private.settle_redirect_body(planned.title, restore_rev.body) = current_rev.body then 'same'
+      when private.settle_redirect_body(planned.title, private.revision_body(restore_rev.id)) = private.revision_body(current_rev.id) then 'same'
       else 'revert'
     end
   from planned
@@ -458,8 +458,9 @@ begin
        or v_plan.status not in ('revert', 'delete') then
       outcome := 'skipped';
     elsif v_plan.status = 'revert' then
-      select private.settle_redirect_body(v_plan.page_title, revision.body) into v_body
-      from public.revisions as revision where revision.id = v_plan.restore_revision_id;
+      v_body := private.settle_redirect_body(
+        v_plan.page_title, private.revision_body(v_plan.restore_revision_id)
+      );
       perform private.write_revision(
         v_plan.page_id, v_admin_id, v_body,
         format('r%s 판으로 되돌림: 일괄 되돌리기', v_plan.restore_revision_id), 'revert', true
@@ -478,8 +479,7 @@ begin
       ));
     else
       -- `delete_page`와 같다. 현재 본문 그대로 삭제 판을 쓰고 숨긴다. 관리자가 복구할 수 있다.
-      select revision.body into v_body
-      from public.revisions as revision where revision.id = v_plan.current_revision_id;
+      v_body := private.revision_body(v_plan.current_revision_id);
       perform private.delete_page_as_admin(v_plan.page_id, v_admin_id, v_body, '일괄 되돌리기로 삭제');
       v_deleted := v_deleted + 1;
       outcome := 'deleted';

@@ -169,6 +169,30 @@ export type Database = {
           },
         ]
       }
+      page_texts: {
+        Row: {
+          body_text: string
+          page_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          body_text: string
+          page_id: number
+        }
+        Update: {
+          body_text?: string
+          page_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "page_texts_page_id_fkey"
+            columns: ["page_id"]
+            isOneToOne: true
+            referencedRelation: "pages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pages: {
         Row: {
           created_at: string
@@ -226,9 +250,9 @@ export type Database = {
       revisions: {
         Row: {
           author_pseudonym: string
-          body: NonNullable<Json>
-          body_text: string | null
+          block_ids: number[]
           created_at: string
+          head_id: number
           hidden_at: string | null
           id: number
           kind: string
@@ -238,13 +262,14 @@ export type Database = {
           text_added: number
           text_removed: number
           text_size: number
+          body: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "body"
         Insert: {
           author_pseudonym: string
-          body: NonNullable<Json>
-          body_text?: never
+          block_ids: number[]
           created_at?: string
+          head_id: number
           hidden_at?: string | null
           id?: never
           kind: string
@@ -257,9 +282,9 @@ export type Database = {
         }
         Update: {
           author_pseudonym?: string
-          body?: NonNullable<Json>
-          body_text?: never
+          block_ids?: number[]
           created_at?: string
+          head_id?: number
           hidden_at?: string | null
           id?: never
           kind?: string
@@ -308,6 +333,15 @@ export type Database = {
           lifted: number
           total: number
         }[]
+      }
+      body: {
+        Args: {
+          p_revision: Omit<
+            Database["public"]["Tables"]["revisions"]["Row"],
+            Database["public"]["Tables"]["revisions"]["ComputedFields"]
+          >
+        }
+        Returns: Json
       }
       bulk_revert: {
         Args: {

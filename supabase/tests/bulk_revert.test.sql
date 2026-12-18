@@ -130,7 +130,7 @@ select set_eq(
   'reverts and deletes what the plan allows and skips the rest'
 );
 select is(
-  (select body from public.revisions where id = (select current_revision_id from public.pages where id = :pf)),
+  (select revisions.body from public.revisions where id = (select current_revision_id from public.pages where id = :pf)),
   wiki('사 훼손'),
   'a hidden revision is never copied into a new visible one'
 );
@@ -142,7 +142,7 @@ select results_eq(
   'a reverted page gets the old body back as an admin revision'
 );
 select is(
-  (select body from public.revisions where id = (select current_revision_id from public.pages where id = :pb)),
+  (select revisions.body from public.revisions where id = (select current_revision_id from public.pages where id = :pb)),
   wiki('나 다시 고침'),
   'a page someone else edited afterwards is left alone'
 );

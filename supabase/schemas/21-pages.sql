@@ -178,6 +178,61 @@ GRANT EXECUTE ON FUNCTION "private"."title_key"(text) TO "authenticated";
 
 REVOKE ALL ON FUNCTION "private"."title_key"(text) FROM PUBLIC;
 
+-- 판의 본문을 블록에서 다시 만든다. 판이 없으면 null이다. 권한을 보지 않으므로 definer 함수 안에서만
+-- 부른다. 브라우저 역할에는 주지 않는다(브라우저는 `public.body`로 읽는다).
+CREATE OR REPLACE FUNCTION private.revision_body (
+  p_revision_id bigint
+)
+  RETURNS jsonb
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+  select head.body || jsonb_build_object('content', coalesce((
+    select jsonb_agg(block.body order by item.position)
+    from unnest(revision.block_ids) with ordinality as item (id, position)
+    join private.blocks as block on block.id = item.id
+  ), '[]'::jsonb))
+  from public.revisions as revision
+  join private.blocks as head on head.id = revision.head_id
+  where revision.id = p_revision_id;
+$function$;
+
+REVOKE ALL ON FUNCTION "private"."revision_body"(bigint) FROM PUBLIC;
+
+-- 블록들(JSON 배열)을 문서의 블록 표에 넣고, 배열 순서대로 블록 id를 돌려준다. 이미 있는 블록은 다시
+-- 넣지 않는다. 문서 행을 잠근 쓰기 함수 안에서 부른다.
+CREATE OR REPLACE FUNCTION private.store_blocks (
+  p_page_id bigint,
+  p_content jsonb
+)
+  RETURNS bigint[]
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+begin
+  if jsonb_typeof(p_content) is distinct from 'array' then
+    raise exception 'invalid body' using errcode = 'WK012';
+  end if;
+
+  insert into private.blocks (page_id, hash, body)
+  select distinct p_page_id, sha256(convert_to(item.value::text, 'UTF8')), item.value
+  from jsonb_array_elements(p_content) as item (value)
+  on conflict (page_id, hash) do nothing;
+
+  return coalesce((
+    select array_agg(block.id order by item.position)
+    from jsonb_array_elements(p_content) with ordinality as item (value, position)
+    join private.blocks as block
+      on block.page_id = p_page_id and block.hash = sha256(convert_to(item.value::text, 'UTF8'))
+  ), '{}'::bigint[]);
+end;
+$function$;
+
+REVOKE ALL ON FUNCTION "private"."store_blocks"(bigint, jsonb) FROM PUBLIC;
+
 -- 판 하나를 쓴다. `p_as_admin`이면 작성자 이름이 문서 가명 대신 그 관리자의 이름(`관리자 B`)이다.
 CREATE OR REPLACE FUNCTION private.write_revision (
   p_page_id   bigint,
@@ -199,20 +254,22 @@ declare
   v_text text := private.doc_text(p_body);
   v_change record;
 begin
-  select page.current_revision_id, revision.body_text
+  select page.current_revision_id, current_text.body_text
   into v_parent_id, v_parent_text
   from public.pages as page
-  left join public.revisions as revision on revision.id = page.current_revision_id
+  left join public.page_texts as current_text on current_text.page_id = page.id
   where page.id = p_page_id;
   v_change := private.text_change(v_parent_text, v_text);
 
   insert into public.revisions (
-    page_id, parent_revision_id, body, summary, author_pseudonym, kind, text_size, text_added, text_removed
+    page_id, parent_revision_id, head_id, block_ids, summary, author_pseudonym, kind,
+    text_size, text_added, text_removed
   )
   values (
     p_page_id,
     v_parent_id,
-    p_body,
+    (private.store_blocks(p_page_id, jsonb_build_array(p_body - 'content')))[1],
+    private.store_blocks(p_page_id, p_body -> 'content'),
     coalesce(btrim(p_summary), ''),
     case when p_as_admin then private.admin_handle_of(p_member_id) else private.pseudonym_for(p_page_id, p_member_id) end,
     p_kind,
@@ -224,6 +281,10 @@ begin
 
   insert into private.revision_authors (revision_id, member_id)
   values (v_revision_id, p_member_id);
+
+  insert into public.page_texts (page_id, body_text)
+  values (p_page_id, v_text)
+  on conflict (page_id) do update set body_text = excluded.body_text;
 
   -- 본문에서 뽑는 일은 한 번만 한다. 넘겨주기 대상과 나머지 참조를 같은 결과에서 나눈다.
   delete from public.page_refs where from_page_id = p_page_id;
@@ -341,16 +402,22 @@ ALTER TABLE "private"."page_pseudonyms"
   ENABLE ROW LEVEL SECURITY;
 
 -- ── 판 ───────────────────────────────────────────────────────────────────────
--- 판마다 본문 전체를 저장한다. 판 비교와 되돌리기가 단순해진다.
---
--- 본문은 편집기(Tiptap/ProseMirror)가 내놓는 문서 JSON 그대로다(`app/features/markup/model/doc.ts`).
+-- 본문은 편집기(Tiptap/ProseMirror)가 내놓는 문서 JSON이다(`app/features/markup/model/doc.ts`).
 --   { "type": "doc", "attrs": { "categories": [...], "redirect": "..." }, "content": [블록...] }
 -- 링크·틀·이미지는 노드·마크로 따로 있어 파싱 없이 그 자리를 읽는다(`private.extract_refs`).
+--
+-- 판은 본문 전체를 가지지 않는다. `content`의 최상위 블록과 나머지(`head_id`)는 `private.blocks`에 문서마다
+-- 한 번만 두고, 판은 블록 id를 순서대로 가진다(`block_ids`). 그래서 편집 한 번은 바뀐 블록만 더한다. 판
+-- 사이의 차이를 잇는 방식이 아니므로 어느 판이든 조인 한 번으로 본문 전체가 나온다
+-- (`private.revision_body`). 외래 키는 두지 않는다. 블록은 문서를 지울 때만 판과 함께 지워진다.
 CREATE TABLE "public"."revisions" (
   "id"                 bigint                   GENERATED ALWAYS AS IDENTITY NOT NULL,
   "page_id"            bigint                   NOT NULL,
   "parent_revision_id" bigint,
-  "body"               jsonb                    NOT NULL,
+  -- 본문에서 `content`를 뺀 나머지(`type`, `attrs`)를 담은 블록. 분류·프로필은 드물게 바뀌므로 이것도 나눠 쓴다.
+  "head_id"            bigint                   NOT NULL,
+  -- `content`의 블록들. 같은 블록이 여러 번 나오면 같은 id가 여러 번 있다.
+  "block_ids"          bigint[]                 NOT NULL,
   "summary"            text                     NOT NULL DEFAULT ''::text,
   -- **이 문서에서의** 가명. 쓰는 순간 확정하고, 읽는 쪽은 실제 작성자를 참조하지 않는다.
   "author_pseudonym"   text                     NOT NULL,
@@ -391,9 +458,6 @@ GRANT SELECT, UPDATE, USAGE ON SEQUENCE "public"."revisions_id_seq" TO "service_
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."revisions" TO "service_role";
 
-ALTER TABLE "public"."revisions"
-  ADD COLUMN "body_text" text GENERATED ALWAYS AS (private.doc_text(body)) STORED;
-
 REVOKE ALL ON TABLE "public"."revisions" FROM "authenticated";
 
 GRANT SELECT ON TABLE "public"."revisions" TO "authenticated";
@@ -407,6 +471,55 @@ REVOKE ALL ON TABLE "public"."revisions" FROM "anon";
 REVOKE ALL ON SEQUENCE "public"."revisions_id_seq" FROM "anon";
 
 REVOKE ALL ON SEQUENCE "public"."revisions_id_seq" FROM "authenticated";
+
+-- ── 블록 ─────────────────────────────────────────────────────────────────────
+-- 판들이 나눠 쓰는 본문 조각(최상위 블록, 그리고 `content`를 뺀 나머지). 문서 안에서 내용(`hash`)이 같은 블록은 한 행이다. 고치거나 지우지 않는다
+-- (문서를 지울 때만 함께 지워진다). 숨긴 판의 블록도 여기 있으므로 브라우저 역할에는 열지 않는다.
+CREATE TABLE "private"."blocks" (
+  "id"      bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  "page_id" bigint NOT NULL,
+  -- `sha256(body::text)`. jsonb의 글자 꼴은 키 순서와 빈칸이 정해져 있어 같은 블록은 같은 값이다.
+  "hash"    bytea  NOT NULL,
+  "body"    jsonb  NOT NULL,
+  CONSTRAINT "blocks_pkey" PRIMARY KEY (id),
+  CONSTRAINT "blocks_page_hash_unique" UNIQUE (page_id, hash),
+  CONSTRAINT "blocks_page_id_fkey" FOREIGN KEY (page_id) REFERENCES public.pages(id) ON DELETE CASCADE
+);
+
+ALTER TABLE "private"."blocks"
+  ENABLE ROW LEVEL SECURITY;
+
+-- ── 현재 판의 보이는 글자 ────────────────────────────────────────────────────
+-- 검색과 다음 판의 글자 변화량 계산(`write_revision`)이 쓴다. 둘 다 현재 판의 글자만 보므로 문서마다 한
+-- 행만 둔다. `write_revision`이 판을 쓸 때 바꾼다.
+CREATE TABLE "public"."page_texts" (
+  "page_id"   bigint NOT NULL,
+  "body_text" text   NOT NULL,
+  CONSTRAINT "page_texts_pkey" PRIMARY KEY (page_id),
+  CONSTRAINT "page_texts_page_id_fkey" FOREIGN KEY (page_id) REFERENCES public.pages(id) ON DELETE CASCADE
+);
+
+ALTER TABLE "public"."page_texts"
+  ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "page_texts_select" ON "public"."page_texts"
+  FOR SELECT
+  TO "authenticated"
+  USING ((( SELECT private.can_read() AS can_read) AND (EXISTS ( SELECT 1
+   FROM public.pages page
+  WHERE (page.id = page_texts.page_id)))));
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."page_texts" TO "service_role";
+
+REVOKE ALL ON TABLE "public"."page_texts" FROM "authenticated";
+
+GRANT SELECT ON TABLE "public"."page_texts" TO "authenticated";
+
+REVOKE ALL ON TABLE "public"."page_texts" FROM "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."page_texts" TO "postgres";
+
+REVOKE ALL ON TABLE "public"."page_texts" FROM "anon";
 
 CREATE TABLE "private"."revision_authors" (
   "revision_id" bigint                   NOT NULL,
@@ -480,6 +593,37 @@ end;
 $function$;
 
 REVOKE ALL ON FUNCTION "private"."check_page_writable"(public.pages) FROM PUBLIC;
+
+-- 판의 본문. PostgREST가 `revisions`의 계산 열로 보여 준다(`select=id,body`). 넘겨받은 행을 믿지 않고
+-- id로 다시 읽으며, `revisions_select`·`pages_select` 정책과 같은 조건을 본다. definer라서 RLS가 걸리지
+-- 않기 때문이다. 두 정책을 바꾸면 여기도 바꾼다.
+CREATE OR REPLACE FUNCTION public.body (
+  p_revision public.revisions
+)
+  RETURNS jsonb
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+  select private.revision_body(revision.id)
+  from public.revisions as revision
+  join public.pages as page on page.id = revision.page_id
+  where revision.id = p_revision.id
+    and private.can_read()
+    and (revision.hidden_at is null or private.is_admin())
+    and (page.deleted_at is null or private.is_admin());
+$function$;
+
+GRANT EXECUTE ON FUNCTION "public"."body"(public.revisions) TO "authenticated";
+
+GRANT EXECUTE ON FUNCTION "public"."body"(public.revisions) TO "service_role";
+
+REVOKE ALL ON FUNCTION "public"."body"(public.revisions) FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."body"(public.revisions) TO "postgres";
+
+REVOKE ALL ON FUNCTION "public"."body"(public.revisions) FROM PUBLIC, "anon";
 
 -- 이 파일의 테이블을 가리키는 외래 키. 참조하는 테이블이 앞 파일에 있거나 서로를 참조하므로 두 테이블이
 -- 모두 생긴 뒤에 붙인다.
