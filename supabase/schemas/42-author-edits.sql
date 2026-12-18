@@ -339,7 +339,9 @@ CREATE OR REPLACE FUNCTION private.bulk_revert_plan (
     case
       when planned.deleted_at is not null then 'deleted'
       when not planned.current_is_bad then
-        case when private.revision_body(before_rev.id) = private.revision_body(current_rev.id) then 'clean' else 'conflict' end
+        -- 같은 문서의 두 판은 블록 id가 같으면 본문이 같다(블록은 문서마다 내용이 같으면 한 행이다).
+        case when before_rev.head_id = current_rev.head_id and before_rev.block_ids = current_rev.block_ids
+          then 'clean' else 'conflict' end
       when planned.restore_id is null then 'delete'
       when restore_rev.hidden_at is not null then 'hidden'
       when private.settle_redirect_body(planned.title, private.revision_body(restore_rev.id)) = private.revision_body(current_rev.id) then 'same'

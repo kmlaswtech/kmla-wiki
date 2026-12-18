@@ -416,6 +416,17 @@ select logout();
 -- 문단 셋과 `content`를 뺀 나머지 하나.
 select is((select count(*) from private.blocks where page_id = :p_blocks), 4::bigint,
   'a block that several revisions share is stored once');
+-- 블록은 문서끼리 나눠 쓰지 않는다. 문서를 지우면 그 문서의 블록만 지워져야 한다.
+select login(:alice);
+select page_id as p_blocks2 from public.save_revision('블록 2', null, wiki(E'첫 줄\n둘째 줄\n첫 줄')) \gset
+select throws_ok($$select 1 from private.blocks$$, '42501', null, 'a member cannot read the blocks table');
+select logout();
+select is((select count(*) from private.blocks where page_id = :p_blocks2), 3::bigint,
+  'another page with the same body gets its own blocks');
+update public.revisions set block_ids = block_ids || 0::bigint where id = :b2;
+select throws_ok(format($$select private.revision_body(%s)$$, :b2), 'P0001', null,
+  'a revision with a missing block fails instead of reading back cut short');
+update public.revisions set block_ids = block_ids[1:3] where id = :b2;
 select is(
   (select block_ids from public.revisions where id = :b3),
   (select block_ids from public.revisions where id = :b1),

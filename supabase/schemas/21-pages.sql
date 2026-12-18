@@ -184,19 +184,37 @@ CREATE OR REPLACE FUNCTION private.revision_body (
   p_revision_id bigint
 )
   RETURNS jsonb
-  LANGUAGE sql
+  LANGUAGE plpgsql
   STABLE
   SECURITY DEFINER
   SET search_path TO ''
   AS $function$
-  select head.body || jsonb_build_object('content', coalesce((
-    select jsonb_agg(block.body order by item.position)
-    from unnest(revision.block_ids) with ordinality as item (id, position)
-    join private.blocks as block on block.id = item.id
-  ), '[]'::jsonb))
+declare
+  v_head jsonb;
+  v_block_ids bigint[];
+  v_content jsonb;
+  v_count integer;
+begin
+  select head.body, revision.block_ids into v_head, v_block_ids
   from public.revisions as revision
-  join private.blocks as head on head.id = revision.head_id
+  left join private.blocks as head on head.id = revision.head_id
   where revision.id = p_revision_id;
+  if not found then
+    return null;
+  end if;
+
+  select coalesce(jsonb_agg(block.body order by item.position), '[]'::jsonb), count(*)
+  into v_content, v_count
+  from unnest(v_block_ids) with ordinality as item (id, position)
+  join private.blocks as block on block.id = item.id;
+
+  -- 블록에는 외래 키가 없다. 빠진 블록이 있으면 잘린 본문을 돌려주지 않고 멈춘다. 잘린 본문이 되돌리기나
+  -- 이동으로 새 판이 되는 것을 막는다.
+  if v_head is null or v_count <> cardinality(v_block_ids) then
+    raise exception 'revision % has missing blocks', p_revision_id;
+  end if;
+  return v_head || jsonb_build_object('content', v_content);
+end;
 $function$;
 
 REVOKE ALL ON FUNCTION "private"."revision_body"(bigint) FROM PUBLIC;

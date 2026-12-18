@@ -126,7 +126,9 @@ CREATE OR REPLACE FUNCTION private.bulk_revert_plan (
     case
       when planned.deleted_at is not null then 'deleted'
       when not planned.current_is_bad then
-        case when private.revision_body(before_rev.id) = private.revision_body(current_rev.id) then 'clean' else 'conflict' end
+        -- 같은 문서의 두 판은 블록 id가 같으면 본문이 같다(블록은 문서마다 내용이 같으면 한 행이다).
+        case when before_rev.head_id = current_rev.head_id and before_rev.block_ids = current_rev.block_ids
+          then 'clean' else 'conflict' end
       when planned.restore_id is null then 'delete'
       when restore_rev.hidden_at is not null then 'hidden'
       when private.settle_redirect_body(planned.title, private.revision_body(restore_rev.id)) = private.revision_body(current_rev.id) then 'same'
@@ -205,19 +207,37 @@ CREATE OR REPLACE FUNCTION private.revision_body (
   p_revision_id bigint
 )
   RETURNS jsonb
-  LANGUAGE sql
+  LANGUAGE plpgsql
   STABLE
   SECURITY DEFINER
   SET search_path TO ''
   AS $function$
-  select head.body || jsonb_build_object('content', coalesce((
-    select jsonb_agg(block.body order by item.position)
-    from unnest(revision.block_ids) with ordinality as item (id, position)
-    join private.blocks as block on block.id = item.id
-  ), '[]'::jsonb))
+declare
+  v_head jsonb;
+  v_block_ids bigint[];
+  v_content jsonb;
+  v_count integer;
+begin
+  select head.body, revision.block_ids into v_head, v_block_ids
   from public.revisions as revision
-  join private.blocks as head on head.id = revision.head_id
+  left join private.blocks as head on head.id = revision.head_id
   where revision.id = p_revision_id;
+  if not found then
+    return null;
+  end if;
+
+  select coalesce(jsonb_agg(block.body order by item.position), '[]'::jsonb), count(*)
+  into v_content, v_count
+  from unnest(v_block_ids) with ordinality as item (id, position)
+  join private.blocks as block on block.id = item.id;
+
+  -- 블록에는 외래 키가 없다. 빠진 블록이 있으면 잘린 본문을 돌려주지 않고 멈춘다. 잘린 본문이 되돌리기나
+  -- 이동으로 새 판이 되는 것을 막는다.
+  if v_head is null or v_count <> cardinality(v_block_ids) then
+    raise exception 'revision % has missing blocks', p_revision_id;
+  end if;
+  return v_head || jsonb_build_object('content', v_content);
+end;
 $function$;
 
 CREATE OR REPLACE FUNCTION private.store_blocks (
@@ -1070,10 +1090,19 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 -- 판마다 본문의 블록과 나머지(`content`를 뺀 것)를 문서의 블록 표에 넣고(같은 것은 한 번만) 판에는 id를 둔다.
 UPDATE public.revisions
    SET head_id = (private.store_blocks(page_id, jsonb_build_array(body - 'content')))[1],
-       block_ids = private.store_blocks(
-         page_id,
-         CASE WHEN jsonb_typeof(body -> 'content') = 'array' THEN body -> 'content' ELSE '[]'::jsonb END
-       );
+       block_ids = private.store_blocks(page_id, body -> 'content');
+
+-- 옛 열을 지우기 전에 모든 판의 본문이 그대로인지 본다. 하나라도 다르면 migration 전체가 취소된다.
+DO $check$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.revisions AS revision
+    WHERE private.revision_body(revision.id) IS DISTINCT FROM revision.body
+  ) THEN
+    RAISE EXCEPTION 'revision_blocks backfill changed a revision body';
+  END IF;
+END;
+$check$;
 
 -- 현재 판의 보이는 글자만 남긴다.
 INSERT INTO public.page_texts (page_id, body_text)
