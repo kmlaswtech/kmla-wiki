@@ -1,0 +1,118 @@
+# Version updates open PRs against `dev`. Feature PRs may not target `main`
+# (branch-policy.yml).
+#
+# Dependabot *security* update PRs are turned off in the repository settings:
+# they always target the GitHub default branch (`main`) and ignore
+# `target-branch`, so they can never merge. Alerts still arrive; fixes come in
+# with the weekly PRs below, or by hand for urgent ones.
+version: 2
+
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+
+    schedule:
+      interval: "weekly"
+      day: "wednesday"
+      time: "01:00"
+      timezone: "Asia/Seoul"
+
+    target-branch: "dev"
+
+    ignore:
+      # Type definitions must match the Node.js major in .nvmrc.
+      # Raise both together by hand when moving to a new Node.js major.
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
+
+    groups:
+      # Production dependencies:
+      # - Group minor/patch updates
+      # - Major updates are left as individual PRs
+      # - @base-ui/react is also left as an individual PR
+      prod-deps:
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+        exclude-patterns:
+          - "@react-router/*"
+          - "react*"
+          - "@types/react*"
+          - "@base-ui/react"
+          - "@tiptap/*"
+
+      # Development dependencies:
+      # - Group minor/patch updates
+      # - Major updates are left as individual PRs
+      dev-deps:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+        exclude-patterns:
+          - "@react-router/*"
+          - "react*"
+          - "@types/react*"
+          - "vitest"
+          - "@vitest/*"
+
+      # Vitest ecosystem:
+      # - All update types, majors included, in one PR
+      # - @vitest/* packages pin vitest to the exact same version as a peer,
+      #   so a single-package bump fails pnpm's peer check
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+
+      # Tiptap (the editor):
+      # - All update types in one PR. The packages release together and expect
+      #   the same version of each other.
+      tiptap:
+        patterns:
+          - "@tiptap/*"
+
+      # React Router ecosystem:
+      # - Group minor/patch updates
+      # - Major updates are left as individual PRs
+      react-router:
+        update-types:
+          - "minor"
+          - "patch"
+        patterns:
+          - "@react-router/*"
+          - "react-router"
+
+      # React ecosystem:
+      # - Group minor/patch updates
+      # - Major updates are left as individual PRs
+      react:
+        update-types:
+          - "minor"
+          - "patch"
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react*"
+
+  # Workflow actions are pinned to commit SHAs, so nothing else moves them.
+  # Covers .github/workflows and the local composite action in .github/actions.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/actions/*"
+
+    schedule:
+      interval: "weekly"
+      day: "wednesday"
+      time: "01:00"
+      timezone: "Asia/Seoul"
+
+    target-branch: "dev"
+
+    groups:
+      github-actions:
+        patterns:
+          - "*"
