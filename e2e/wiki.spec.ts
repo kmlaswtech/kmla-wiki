@@ -212,10 +212,8 @@ test("편집기에서 이미지를 올리면 커서 자리에 들어가 바로 �
 test("특수 기능: 작성이 필요한 문서, 모든 문서", async ({ page }) => {
   await loginAsMember(page);
   await page.goto("/");
-  await page
-    .getByRole("navigation", { name: "둘러보기" })
-    .getByRole("link", { name: "특수 기능" })
-    .click();
+  await page.getByRole("button", { name: "둘러보기", exact: true }).click();
+  await page.getByRole("menuitem", { name: "특수 기능" }).click();
 
   // seed의 귀가 문서가 아직 없는 외출·외박을 링크한다. 다른 테스트가 남긴 빨간 링크가 쌓여
   // 100개 안에 안 들 수 있으므로, 목록이 그려지는 것만 본다.
