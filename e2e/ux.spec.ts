@@ -58,7 +58,8 @@ test("편집 중 글을 잃지 않는다: 취소 확인, 나가기 확인, 단�
   // 고치던 중 다른 화면으로 가면 묻고, 나가도 임시 저장이 남는다.
   await page.goto(path("편집 보호", "edit"));
   await writeBody(page, "둘째 내용");
-  await page.getByRole("link", { name: "최근 변경" }).click();
+  await page.getByRole("button", { name: "둘러보기", exact: true }).click();
+  await page.getByRole("menuitem", { name: "최근 변경" }).click();
   await expect(page.getByText("편집 화면에서 나갈까요?")).toBeVisible();
   await page.getByRole("button", { name: "나가기" }).click();
   await expect(page).toHaveURL(/\/recent$/);
