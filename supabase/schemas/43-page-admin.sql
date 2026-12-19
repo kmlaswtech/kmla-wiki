@@ -48,7 +48,7 @@ begin
     raise exception 'already deleted' using errcode = 'WK011';
   end if;
 
-  select body into v_body from public.revisions where id = v_page.current_revision_id;
+  v_body := private.revision_body(v_page.current_revision_id);
   perform private.delete_page_as_admin(p_page_id, v_admin_id, coalesce(v_body, private.empty_doc()), v_reason);
   perform private.log_admin_action('delete_page', v_reason, v_page.title);
 end;
@@ -88,7 +88,7 @@ begin
   end if;
 
   update public.pages set deleted_at = null where id = p_page_id;
-  select body into v_body from public.revisions where id = v_page.current_revision_id;
+  v_body := private.revision_body(v_page.current_revision_id);
   perform private.write_revision(p_page_id, v_admin_id, coalesce(v_body, private.empty_doc()), v_reason, 'restore', true);
   perform private.log_admin_action('restore_page', v_reason, v_page.title);
 end;
@@ -187,7 +187,7 @@ begin
       perform private.log_admin_action('delete_page', v_reason, v_page.title);
     else
       perform private.write_revision(
-        v_page.id, v_admin_id, private.settle_redirect_body(v_page.title, v_restore.body),
+        v_page.id, v_admin_id, private.settle_redirect_body(v_page.title, private.revision_body(v_restore.id)),
         format('r%s 판으로 되돌림', v_restore.id), 'revert', true
       );
     end if;

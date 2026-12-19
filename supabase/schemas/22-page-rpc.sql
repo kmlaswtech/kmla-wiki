@@ -21,6 +21,7 @@ declare
   v_seen bigint[];
   v_redirected_from text;
   v_revision public.revisions;
+  v_body jsonb;
   v_redirect_title text;
   v_redirect jsonb;
   v_members jsonb := '[]'::jsonb;
@@ -63,10 +64,11 @@ begin
   select * into v_revision from public.revisions as revision
   where revision.id = coalesce(p_revision_id, v_page.current_revision_id)
     and revision.page_id = v_page.id;
+  v_body := public.body(v_revision);
 
   -- 보여 줄 판의 넘겨주기. 예전 판을 볼 때는 그 판의 대상이다. 본문 전체를 훑는 `extract_refs`
   -- 대신 속성 하나만 읽는다(판정 기준은 같다).
-  v_redirect_title := private.normalize_title(v_revision.body -> 'attrs' ->> 'redirect');
+  v_redirect_title := private.normalize_title(v_body -> 'attrs' ->> 'redirect');
   if private.is_valid_title(v_redirect_title) then
     select * into v_target from public.pages as page
     where page.title_key = lower(v_redirect_title) and page.deleted_at is null;
@@ -120,12 +122,12 @@ begin
     ),
     'revision', case when v_revision.id is null then null else jsonb_build_object(
       'id', v_revision.id,
-      'body', v_revision.body,
+      'body', v_body,
       'created_at', v_revision.created_at,
       'is_current', v_revision.id = v_page.current_revision_id
     ) end,
-    'resolved', public.resolve_body(coalesce(v_revision.body, private.empty_doc())),
-    'images', public.resolve_images(coalesce(v_revision.body, private.empty_doc())),
+    'resolved', public.resolve_body(coalesce(v_body, private.empty_doc())),
+    'images', public.resolve_images(coalesce(v_body, private.empty_doc())),
     'backlinks', public.page_backlinks(v_page.title_key),
     -- 문서의 토론 단추에 붙이는 수(`80-discussions`).
     'open_discussions', public.count_open_discussions(v_page.id),
@@ -212,8 +214,9 @@ begin
       if v_taken.redirect_key is distinct from v_old_key
          or exists (
            select 1 from public.revisions as revision
+           join private.blocks as head on head.id = revision.head_id
            where revision.page_id = v_taken.id
-             and coalesce(revision.body -> 'attrs' ->> 'redirect', '') = ''
+             and coalesce(head.body -> 'attrs' ->> 'redirect', '') = ''
          )
          or ((v_taken.protection = 'admin' or v_taken.deleted_at is not null)
              and not private.is_admin()) then
@@ -224,9 +227,7 @@ begin
     end if;
   end if;
 
-  select revision.body into v_body
-  from public.revisions as revision where revision.id = v_page.current_revision_id;
-  v_body := coalesce(v_body, private.empty_doc());
+  v_body := coalesce(private.revision_body(v_page.current_revision_id), private.empty_doc());
   perform private.check_write_limits(v_member_id, v_body, '');
 
   -- 2. 이름 바꾸기. page id가 그대로라 판 기록과 가명이 유지된다. 하위 문서는 함께 옮기지 않는다.
@@ -244,9 +245,8 @@ begin
   --    (X → 이 넘겨주기 → X 고리) 자기 자신을 가리키게 되므로 건드리지 않는다.
   if v_new_key <> v_old_key then
     for v_alias in
-      select alias.id, revision.body
+      select alias.id, private.revision_body(alias.current_revision_id) as body
       from public.pages as alias
-      join public.revisions as revision on revision.id = alias.current_revision_id
       where alias.redirect_key = v_old_key
         and alias.deleted_at is null
         and alias.id <> v_page.id
@@ -428,7 +428,7 @@ CREATE OR REPLACE FUNCTION public.resolve_body (
   )
   select jsonb_build_object(
     'templates', coalesce((
-      select jsonb_agg(jsonb_build_object('title', template_ids.title, 'body', revision.body))
+      select jsonb_agg(jsonb_build_object('title', template_ids.title, 'body', public.body(revision)))
       from template_ids
       join public.revisions as revision on revision.id = template_ids.current_revision_id
     ), '[]'::jsonb),
@@ -482,10 +482,9 @@ begin
   perform private.check_page_writable(v_page);
   -- 옛 넘겨주기 판이면 지금의 최종 문서로 바꿔 되살린다(`save_revision`과 같다). 본문 규칙
   -- (`check_redirect_body`)은 보지 않는다. 규칙 이전에 저장된 판도 되돌릴 수 있게 한다.
-  v_body := private.settle_redirect_body(v_page.title, v_target.body);
+  v_body := private.settle_redirect_body(v_page.title, private.revision_body(v_target.id));
 
-  select revision.body into v_current_body
-  from public.revisions as revision where revision.id = v_page.current_revision_id;
+  v_current_body := private.revision_body(v_page.current_revision_id);
   if v_current_body = v_body then
     raise exception 'nothing to save' using errcode = 'WK007';
   end if;
@@ -565,8 +564,7 @@ begin
     if v_page.current_revision_id is distinct from p_base_revision_id then
       raise exception 'edit conflict' using errcode = 'WK001';
     end if;
-    select revision.body into v_current_body
-    from public.revisions as revision where revision.id = v_page.current_revision_id;
+    v_current_body := private.revision_body(v_page.current_revision_id);
     if v_current_body = v_body then
       raise exception 'nothing to save' using errcode = 'WK007';
     end if;
@@ -607,9 +605,9 @@ CREATE OR REPLACE FUNCTION public.search_pages (
     select lower(btrim(regexp_replace(coalesce(p_query, ''), '[[:space:]]+', ' ', 'g'))) as needle
   ),
   texts as (
-    select page.id, revision.body_text as body
+    select page.id, current_text.body_text as body
     from public.pages as page
-    join public.revisions as revision on revision.id = page.current_revision_id
+    join public.page_texts as current_text on current_text.page_id = page.id
     where page.deleted_at is null and page.redirect_key is null
   ),
   hits as (

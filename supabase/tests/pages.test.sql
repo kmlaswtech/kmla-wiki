@@ -115,7 +115,7 @@ select is(
 -- ── 직접 쓰기는 막혀 있다 ────────────────────────────────────────────────────
 select throws_ok($$insert into public.pages (title) values ('몰래')$$, '42501', null,
   'a member cannot insert a page directly');
-select throws_ok($$update public.revisions set body = wiki('조작')$$, '42501', null,
+select throws_ok($$update public.revisions set head_id = 0$$, '42501', null,
   'nor rewrite history');
 select throws_ok($$delete from public.pages$$, '42501', null, 'nor delete pages');
 select throws_ok($$select * from private.page_pseudonyms$$, '42501', null,
@@ -189,7 +189,7 @@ select page_id as p_profile from public.save_revision('프로필만 있는 문�
      ]}]}}'::jsonb) \gset
 select ok(:p_profile is not null, 'a page with only a profile is not empty');
 select is(
-  (select body_text from public.revisions where page_id = :p_profile),
+  (select body_text from public.page_texts where page_id = :p_profile),
   E'은하수 동아리\n분야 천문 관측 과학관',
   'the profile text is part of the searchable body text'
 );
@@ -224,7 +224,7 @@ select throws_ok($$select * from public.save_revision('Prism', null, wiki('또 �
 -- ── 되돌리기 ─────────────────────────────────────────────────────────────────
 select revision_id as r6 from public.revert_page(:r2, '실수') \gset
 select results_eq(
-  format($$select body, kind, summary from public.revisions where id = %s$$, :r6),
+  format($$select revisions.body, kind, summary from public.revisions where id = %s$$, :r6),
   format($$values (wiki('둘째 판'), 'revert'::text, 'r%s 판으로 되돌림: 실수'::text)$$, :r2),
   'reverting writes a new revision with the old body'
 );
@@ -348,6 +348,10 @@ select is_empty(format($$select 1 from public.revisions where id = %s$$, :r1),
   'a hidden revision is invisible to members');
 select throws_ok(format($$select * from public.revert_page(%s)$$, :r1), 'WK006', null,
   'and cannot be restored by reverting to it');
+-- 본문 함수는 넘겨받은 행을 믿지 않는다. 판 id만 아는 회원이 행을 지어내도 본문이 나오지 않는다.
+select is(
+  public.body(jsonb_populate_record(null::public.revisions, jsonb_build_object('id', :r1))), null,
+  'nor read through a made-up row');
 select is_empty(format($$select 1 from public.pages where id = %s$$, :p2),
   'a deleted page is invisible to members');
 select is_empty(format($$select 1 from public.revisions where page_id = %s$$, :p2),
@@ -362,6 +366,9 @@ select logout();
 select login(:admin);
 select isnt_empty(format($$select 1 from public.revisions where id = %s$$, :r1),
   'an admin still sees a hidden revision');
+select isnt(
+  (select revisions.body from public.revisions where id = :r1), null,
+  'with its body');
 select isnt_empty(format($$select 1 from public.pages where id = %s$$, :p2),
   'and a deleted page');
 select logout();
@@ -392,6 +399,42 @@ select is(
   'a page that is not a category has no presets');
 select logout();
 
+-- ── 블록 나눠 쓰기 ───────────────────────────────────────────────────────────
+-- 판은 본문 전체가 아니라 블록 id를 가진다. 같은 블록은 문서에 한 번만 저장된다.
+select login(:alice);
+select page_id as p_blocks, revision_id as b1
+from public.save_revision('블록', null, wiki(E'첫 줄\n둘째 줄\n첫 줄')) \gset
+select revision_id as b2 from public.save_revision('블록', :b1, wiki(E'첫 줄\n고친 줄\n첫 줄')) \gset
+select revision_id as b3 from public.revert_page(:b1) \gset
+select is(
+  (select revisions.body from public.revisions where id = :b1), wiki(E'첫 줄\n둘째 줄\n첫 줄'),
+  'an old revision reads back whole, with repeated blocks in place');
+select is(
+  (select revisions.body from public.revisions where id = :b2), wiki(E'첫 줄\n고친 줄\n첫 줄'),
+  'and so does the revision that changed one block');
+select logout();
+-- 문단 셋과 `content`를 뺀 나머지 하나.
+select is((select count(*) from private.blocks where page_id = :p_blocks), 4::bigint,
+  'a block that several revisions share is stored once');
+-- 블록은 문서끼리 나눠 쓰지 않는다. 문서를 지우면 그 문서의 블록만 지워져야 한다.
+select login(:alice);
+select page_id as p_blocks2 from public.save_revision('블록 2', null, wiki(E'첫 줄\n둘째 줄\n첫 줄')) \gset
+select throws_ok($$select 1 from private.blocks$$, '42501', null, 'a member cannot read the blocks table');
+select logout();
+select is((select count(*) from private.blocks where page_id = :p_blocks2), 3::bigint,
+  'another page with the same body gets its own blocks');
+update public.revisions set block_ids = block_ids || 0::bigint where id = :b2;
+select throws_ok(format($$select private.revision_body(%s)$$, :b2), 'P0001', null,
+  'a revision with a missing block fails instead of reading back cut short');
+update public.revisions set block_ids = block_ids[1:3] where id = :b2;
+select is(
+  (select block_ids from public.revisions where id = :b3),
+  (select block_ids from public.revisions where id = :b1),
+  'reverting reuses the old blocks');
+select is(
+  (select body_text from public.page_texts where page_id = :p_blocks), E'첫 줄\n둘째 줄\n첫 줄',
+  'the page keeps the visible text of its current revision only');
+
 -- ── 저장 빈도 상한: 10분 20회, 1시간 90회 ──────────────────────────────────────
 -- 위에서 쓴 판은 창 밖으로 보낸다. 판 수는 아래에서 정확히 맞춘다.
 select pg_temp.forget_recent_writes();
@@ -399,8 +442,8 @@ select pg_temp.forget_recent_writes();
 create function pg_temp.written_by_alice(p_count integer, p_ago interval) returns void
 language sql as $$
   with written as (
-    insert into public.revisions (page_id, body, author_pseudonym, kind, text_size, text_added, text_removed)
-    select (select id from public.pages order by id limit 1), wiki('x'), '익명#000000', 'edit', 1, 0, 0
+    insert into public.revisions (page_id, head_id, block_ids, author_pseudonym, kind, text_size, text_added, text_removed)
+    select (select id from public.pages order by id limit 1), 0, '{}', '익명#000000', 'edit', 1, 0, 0
     from generate_series(1, p_count)
     returning id
   )

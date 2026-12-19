@@ -35,8 +35,7 @@ export function WatchedPageList({
   if (pages.length === 0) {
     return (
       <p className="py-8 text-center text-muted-foreground">
-        즐겨찾기한 문서가 없습니다. 문서 위의 별표를 누르면 즐겨찾기에
-        더해집니다.
+        즐겨찾기한 문서가 없습니다.
       </p>
     );
   }
