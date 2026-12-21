@@ -25,6 +25,8 @@ interface RevisionListProps<Row extends RevisionSummary> {
   leading?: (revision: Row) => ReactNode;
   /** 줄 아래 전체 폭에 펼칠 것(관리자의 "다른 편집 보기"에서 바로 전 판과의 비교). */
   detail?: (revision: Row) => ReactNode;
+  /** 판이 없을 때 "기록이 없습니다." 대신 보일 것. */
+  empty?: ReactNode;
 }
 
 /** 판 목록 한 벌. 판 기록, 최근 변경, 관리자의 "다른 편집 보기"가 같이 쓴다. */
@@ -37,10 +39,15 @@ export function RevisionList<Row extends RevisionSummary>({
   actions,
   leading,
   detail,
+  empty,
 }: RevisionListProps<Row>) {
   if (revisions.length === 0) {
     return (
-      <p className="py-8 text-center text-muted-foreground">기록이 없습니다.</p>
+      empty ?? (
+        <p className="py-8 text-center text-muted-foreground">
+          기록이 없습니다.
+        </p>
+      )
     );
   }
 

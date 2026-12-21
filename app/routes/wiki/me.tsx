@@ -1,4 +1,4 @@
-import { useOutletContext } from "react-router";
+import { Link, useOutletContext } from "react-router";
 
 import type { MemberStatus } from "~/features/auth";
 import { LinkButton } from "~/shared/components/link-button";
@@ -9,7 +9,7 @@ export const meta = () => [{ title: "내 정보 - 큼온 위키" }];
 
 /**
  * 내 이용 상태. 위키에는 이름·이메일이 없어서 보여 줄 신상 정보가 없다.
- * 가명도 여기에 없다. 가명은 문서마다 다르고, 각 문서의 판 기록에서 "나" 표시로 확인한다.
+ * 가명도 여기에 없다. 가명은 문서마다 다르고, 내 편집(`/me/edits`)에서 문서별로 확인한다.
  */
 export default function MeRoute() {
   const status = useOutletContext<MemberStatus>();
@@ -43,7 +43,11 @@ export default function MeRoute() {
         </Row>
         <Row label="가명">
           <p className="text-muted-foreground">
-            편집자 가명은 문서마다 다릅니다.
+            편집자 가명은 문서마다 다릅니다.{" "}
+            <Link to="/me/edits" className="text-primary hover:underline">
+              내 편집
+            </Link>
+            에서 문서별 가명을 볼 수 있습니다.
           </p>
         </Row>
         {status.isAdmin ? <Row label="권한">관리자</Row> : null}

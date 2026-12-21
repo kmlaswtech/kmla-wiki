@@ -468,6 +468,27 @@ export type Database = {
           source_revision_id: number
         }[]
       }
+      list_my_edits: {
+        Args: {
+          p_after_revision_id?: number
+          p_before_revision_id?: number
+          p_limit?: number
+        }
+        Returns: {
+          author_pseudonym: string
+          created_at: string
+          hidden_at: string
+          id: number
+          is_current: boolean
+          kind: string
+          page_deleted: boolean
+          page_title: string
+          parent_revision_id: number
+          summary: string
+          text_added: number
+          text_removed: number
+        }[]
+      }
       list_open_post_reports: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -554,6 +575,13 @@ export type Database = {
           page_id: number
           revision_id: number
           title: string
+        }[]
+      }
+      my_edit_totals: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          edit_count: number
+          page_count: number
         }[]
       }
       my_pseudonym: { Args: { p_page_id: number }; Returns: string }
