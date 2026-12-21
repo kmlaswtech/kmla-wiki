@@ -49,9 +49,9 @@ export function NewDiscussionForm({
           >
             r{revisionId}
           </Link>{" "}
-          판에 붙입니다.{" "}
+          판에 연결합니다.{" "}
           <Link to={unpinHref} className="underline">
-            붙이지 않기
+            연결 안 함
           </Link>
           <input
             type="hidden"

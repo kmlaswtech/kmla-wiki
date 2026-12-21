@@ -50,8 +50,8 @@ export function RestorableRevocationList({
       <ReasonDialog
         open={restoring !== null}
         onOpenChange={(open) => !open && setRestoring(null)}
-        title="관리자 해제 되돌리기"
-        description={`‘${restoring?.handle ?? ""}’의 해제를 되돌려 같은 사람에게 관리자 권한을 다시 줍니다. 공개 기록에는 어느 해제를 되돌렸는지와 관리자 이름이 표시됩니다.`}
+        title="관리자 권한 복구"
+        description={`‘${restoring?.handle ?? ""}’의 관리자 권한을 복구합니다. 공개 기록에는 관리자 이름과 이전 권한 해제 기록의 번호가 남습니다.`}
         confirmLabel="되돌리기"
         onConfirm={async (reason) => {
           if (restoring) await restoreRevokedAdmin(restoring.logId, reason);
