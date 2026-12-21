@@ -1,5 +1,7 @@
 import type {
   Backlink,
+  MyEdit,
+  MyEditTotals,
   PageView,
   RecentChange,
   RedirectInfo,
@@ -258,6 +260,34 @@ export async function listRecentChanges(
     pageTitle: row.page.title,
   }));
   return keysetPage(rows, cursor, HISTORY_PAGE_SIZE);
+}
+
+/**
+ * 내가 쓴 판 한 쪽, 최신순. 모든 문서에서 모으고, 줄마다 그 문서에서의 내 가명이 있다. 나만 읽을 수
+ * 있다(`list_my_edits`는 호출자의 판만 준다).
+ */
+export async function listMyEdits(
+  cursor: PageCursor,
+): Promise<KeysetPage<MyEdit>> {
+  const rows = unwrap(
+    await getSupabase().rpc("list_my_edits", {
+      p_before_revision_id: cursor.kind === "before" ? cursor.id : undefined,
+      p_after_revision_id: cursor.kind === "after" ? cursor.id : undefined,
+      p_limit: HISTORY_PAGE_SIZE + 1,
+    }),
+  ).map((row): MyEdit => ({
+    ...toSummary(row),
+    pageTitle: row.page_title,
+    isCurrent: row.is_current,
+    pageDeleted: row.page_deleted,
+  }));
+  return keysetPage(rows, cursor, HISTORY_PAGE_SIZE);
+}
+
+/** 내가 쓴 판의 수와 그 판이 있는 문서의 수. */
+export async function getMyEditTotals(): Promise<MyEditTotals> {
+  const [row] = unwrap(await getSupabase().rpc("my_edit_totals"));
+  return { editCount: row?.edit_count ?? 0, pageCount: row?.page_count ?? 0 };
 }
 
 /**

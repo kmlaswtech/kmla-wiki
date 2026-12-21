@@ -1,6 +1,7 @@
 export { AddAliasButton } from "./components/add-alias-dialog";
 export { DiffView } from "./components/diff-view";
 export { MissingArticle } from "./components/missing-article";
+export { MyEditList } from "./components/my-edit-list";
 export { PageArticle, type PageMenuItem } from "./components/page-article";
 export { RecentChangesPanel } from "./components/recent-changes-panel";
 export {
@@ -13,6 +14,7 @@ export { TextChange } from "./components/text-change";
 export { movePage, revertPage, saveRevision } from "./data/mutations";
 export {
   findExactTitle,
+  getMyEditTotals,
   getMyPseudonym,
   getPageView,
   getRandomTitle,
@@ -22,6 +24,7 @@ export {
   listPagesBySize,
   listHeadings,
   listHistory,
+  listMyEdits,
   listOrphanPages,
   listRecentChanges,
   listRecentlyChangedPages,
@@ -58,6 +61,8 @@ export { canAddAlias, canEditPage, redirectsHere } from "./model/view";
 export type {
   FoundPage,
   MissingPage,
+  MyEdit,
+  MyEditTotals,
   PageView,
   RecentChange,
   RedirectInfo,
