@@ -131,7 +131,7 @@ function DiscussionsPage({ loaderData, actionData }: Route.ComponentProps) {
           >
             r{revisionId}
           </Link>{" "}
-          판에 붙은 토론만 보고 있습니다.{" "}
+          판에 관한 토론만 보고 있습니다.{" "}
           <Link to={listHref} className="text-primary hover:underline">
             모든 토론 보기
           </Link>

@@ -129,7 +129,7 @@ function PostReportItem({
         open={hiding}
         onOpenChange={setHiding}
         title="글 숨기기"
-        description={`${report.authorName}의 글을 숨깁니다. 회원에게는 "관리자가 숨긴 글"로 보이고, 이 글의 신고는 처리 완료로 닫힙니다.`}
+        description={`${report.authorName}의 글을 숨깁니다. 회원에게는 "관리자가 숨긴 글"로 보이고, 이 글에 대한 신고는 ‘처리 완료’로 표시됩니다.`}
         confirmLabel="숨기기"
         destructive
         onConfirm={(reason) => setPostHidden(report.postId, true, reason)}

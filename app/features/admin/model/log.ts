@@ -146,7 +146,7 @@ export function describeAdminLog(entry: AdminLogEntry): string {
     case "restore_discussion":
       return `‘${page}’ 토론 #${entry.discussionId} 되살림`;
     case "close_discussion_early":
-      return `‘${page}’ 토론 #${entry.discussionId} 24시간 전에 닫음`;
+      return `‘${page}’ 토론 #${entry.discussionId} 조기 종료 (열린 지 24시간 미만)`;
   }
 }
 

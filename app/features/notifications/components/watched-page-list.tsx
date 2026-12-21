@@ -51,7 +51,7 @@ export function WatchedPageList({
               {page.pageTitle}
             </Link>
             <p className="text-muted-foreground">
-              <RelativeTime value={page.watchedAt} />에 더함
+              <RelativeTime value={page.watchedAt} /> 추가
               {page.pageDeleted ? " · 삭제된 문서" : null}
             </p>
           </div>

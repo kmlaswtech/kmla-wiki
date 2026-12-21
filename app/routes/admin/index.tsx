@@ -119,7 +119,10 @@ export default function AdminRoute({ loaderData }: Route.ComponentProps) {
               별도로 조치했다면 ‘처리 완료’, 조치가 필요 없다면 ‘기각’을
               선택하세요.
             </li>
-            <li>같은 회원은 기각된 판이나 글을 다시 신고할 수 없습니다.</li>
+            <li>
+              신고가 기각되면 같은 회원은 해당 판이나 글을 다시 신고할 수
+              없습니다.
+            </li>
             <li>신고 처리 결과는 공개 기록에 남지 않습니다.</li>
           </ul>
         </details>

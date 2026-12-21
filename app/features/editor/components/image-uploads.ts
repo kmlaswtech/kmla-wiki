@@ -221,7 +221,7 @@ export async function uploadImagesInto({
       if (result === "atEnd") {
         notify(
           "info",
-          `넣을 자리에 이미지를 둘 수 없어 문서 끝에 넣었습니다: ${uploaded.alt}`,
+          `선택한 위치에 이미지를 넣을 수 없어 문서 끝에 추가했습니다: ${uploaded.alt}`,
         );
       } else if (result === "failed") {
         notify("error", `이미지를 넣지 못했습니다: ${uploaded.alt}`);

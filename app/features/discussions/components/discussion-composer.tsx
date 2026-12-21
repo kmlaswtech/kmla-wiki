@@ -97,7 +97,7 @@ export function DiscussionComposer({
         }
       : early
         ? {
-            title: "관리자로 일찍 닫기",
+            title: "관리자 권한으로 토론 조기 종료",
             description:
               "토론이 열린 지 24시간이 지나지 않았습니다. 쓴 글이 결론으로 남고, 관리자로 닫으면 공개 관리 기록에 남습니다.",
             action: "닫기",
@@ -111,7 +111,7 @@ export function DiscussionComposer({
           };
 
   const label = discussion.isOpen
-    ? "글 (닫을 때는 결론과 함께 닫아주세요)"
+    ? "글 (토론을 닫을 때는 결론을 적어 주세요)"
     : "다시 여는 까닭";
 
   return (

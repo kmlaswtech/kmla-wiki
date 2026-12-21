@@ -168,7 +168,8 @@ function MovePreview({
   const replaced = renamed
     ? redirects.find((name) => titleKey(name) === titleKey(newTitle))
     : undefined;
-  const destination = redirectTarget ?? "새 제목";
+  const destination =
+    redirectTarget === null ? "새 제목" : `‘${redirectTarget}’ 문서`;
   const followers = renamed
     ? redirects.filter((name) => name !== replaced).length
     : 0;
@@ -190,12 +191,14 @@ function MovePreview({
         ) : null}
         {followers > 0 ? (
           <li>
-            기존 넘겨주기 {followers}개를 새 제목 {destination}에 연결합니다.
+            기존 넘겨주기 {followers}개를 {destination}에 연결합니다.
           </li>
         ) : null}
         {renamed && leaveRedirect ? (
           <li>
-            이전 제목으로 접속하면 새 제목 {destination}(으)로 넘어갑니다.
+            이전 제목으로 접속해도{" "}
+            {redirectTarget === null ? "새 제목의 문서" : destination}가
+            열립니다.
           </li>
         ) : null}
       </ul>
