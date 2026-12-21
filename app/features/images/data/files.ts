@@ -14,7 +14,7 @@ const CACHE_NAME = "wiki-images-v1";
 export class ImageUploadRefused extends Error {
   constructor(options?: ErrorOptions) {
     super(
-      "이미지를 올릴 수 없습니다. 오늘 올릴 수 있는 수(50장)를 넘었거나 편집 권한이 없습니다.",
+      "이미지를 올릴 수 없습니다. 하루 업로드 한도(50장)를 초과했거나 편집 권한이 없습니다.",
       options,
     );
     this.name = "ImageUploadRefused";

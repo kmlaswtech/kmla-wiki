@@ -39,7 +39,7 @@ export default function LogRoute({ loaderData }: Route.ComponentProps) {
     <div>
       <h1 className="mb-2 border-b pb-3 text-2xl font-bold">관리 기록</h1>
       <p className="mb-4 text-sm text-muted-foreground">
-        관리자 {adminCount}명 · 공개 관리 기록
+        관리자 {adminCount}명
       </p>
 
       {entries.length === 0 ? (

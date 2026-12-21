@@ -29,11 +29,8 @@ export function OpenReportList({
   /** 조치하거나 닫은 뒤 목록을 다시 읽는다. */
   onChanged: () => void;
 }) {
-  if (reports.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">처리할 신고가 없습니다.</p>
-    );
-  }
+  // 빈 상태의 말은 부르는 화면이 정한다(판과 토론 글이 모두 없을 때 한 번).
+  if (reports.length === 0) return null;
   return (
     <ul className="divide-y rounded-md border text-sm">
       {reports.map((report) => (
@@ -80,32 +77,39 @@ function OpenReportItem({
         {report.dismissedCount > 0 ? (
           <Badge variant="outline">이전 기각 {report.dismissedCount}건</Badge>
         ) : null}
-        <span className="ml-auto flex items-center gap-1">
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            aria-expanded={open}
-            aria-label={
-              open
-                ? `r${report.revisionId} 비교 접기`
-                : `r${report.revisionId} 바로 전 판과 비교 펼치기`
-            }
-            onClick={() => setOpen(!open)}
-          >
-            <ChevronDown
-              className={open ? "rotate-180 transition" : "transition"}
-            />
-          </Button>
-          <RevisionAdminMenu
-            revision={{
-              id: report.revisionId,
-              authorPseudonym: report.authorPseudonym,
-            }}
-            pageTitle={report.pageTitle}
-            isCurrent={report.isCurrent}
-            onDone={onChanged}
+      </div>
+
+      <ReportNoteList notes={report.reports} />
+
+      {/* 신고 내용을 읽은 뒤에 누르도록 조치는 아래 줄에 둔다. 왼쪽은 살펴보기, 오른쪽은 닫기. */}
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          aria-expanded={open}
+          aria-label={
+            open
+              ? `r${report.revisionId} 비교 접기`
+              : `r${report.revisionId} 바로 전 판과 비교 펼치기`
+          }
+          onClick={() => setOpen(!open)}
+        >
+          변경 내용
+          <ChevronDown
+            className={open ? "rotate-180 transition" : "transition"}
           />
+        </Button>
+        <RevisionAdminMenu
+          revision={{
+            id: report.revisionId,
+            authorPseudonym: report.authorPseudonym,
+          }}
+          pageTitle={report.pageTitle}
+          isCurrent={report.isCurrent}
+          onDone={onChanged}
+        />
+        <span className="ml-auto flex flex-wrap items-center gap-1">
           <Button
             size="xs"
             variant="destructive"
@@ -132,8 +136,6 @@ function OpenReportItem({
           </Button>
         </span>
       </div>
-
-      <ReportNoteList notes={report.reports} />
 
       {error ? (
         <p role="alert" className="mt-1 text-destructive">

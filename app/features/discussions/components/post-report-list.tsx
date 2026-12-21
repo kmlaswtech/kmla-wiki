@@ -8,6 +8,7 @@ import type { OpenPostReport } from "../model/types";
 import { PostText } from "./post-text";
 import { ReasonDialog, useResolveReport } from "~/features/admin";
 import { ReportNoteList } from "~/features/reports";
+import { LinkButton } from "~/shared/components/link-button";
 import { formatDateTime } from "~/shared/lib/time";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
@@ -24,13 +25,8 @@ export function PostReportList({
   /** 조치하거나 닫은 뒤 목록을 다시 읽는다. */
   onChanged: () => void;
 }) {
-  if (reports.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        처리할 토론 글 신고가 없습니다.
-      </p>
-    );
-  }
+  // 빈 상태의 말은 부르는 화면이 정한다(판과 토론 글이 모두 없을 때 한 번).
+  if (reports.length === 0) return null;
   return (
     <ul className="divide-y rounded-md border text-sm">
       {reports.map((report) => (
@@ -78,7 +74,24 @@ function PostReportItem({
         {report.dismissedCount > 0 ? (
           <Badge variant="outline">이전 기각 {report.dismissedCount}건</Badge>
         ) : null}
-        <span className="ml-auto flex items-center gap-1">
+      </div>
+
+      <div className="mt-1 border-l-2 pl-3 text-muted-foreground">
+        <PostText text={report.body} />
+      </div>
+
+      <ReportNoteList notes={report.reports} />
+
+      {/* 글과 신고 내용을 읽은 뒤에 누르도록 조치는 아래 줄에 둔다. */}
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        <LinkButton
+          to={postHref(report.discussionId, report.postId)}
+          size="xs"
+          variant="outline"
+        >
+          토론에서 보기
+        </LinkButton>
+        <span className="ml-auto flex flex-wrap items-center gap-1">
           <Button
             size="xs"
             variant="destructive"
@@ -106,12 +119,6 @@ function PostReportItem({
         </span>
       </div>
 
-      <div className="mt-1 border-l-2 pl-3 text-muted-foreground">
-        <PostText text={report.body} />
-      </div>
-
-      <ReportNoteList notes={report.reports} />
-
       {error ? (
         <p role="alert" className="mt-1 text-destructive">
           {error}
@@ -122,7 +129,7 @@ function PostReportItem({
         open={hiding}
         onOpenChange={setHiding}
         title="글 숨기기"
-        description={`${report.authorName}의 글을 숨깁니다. 회원에게는 "관리자가 숨긴 글"로 보이고, 이 글의 신고는 처리 완료로 닫힙니다.`}
+        description={`${report.authorName}의 글을 숨깁니다. 회원에게는 "관리자가 숨긴 글"로 보이고, 이 글에 대한 신고는 ‘처리 완료’로 표시됩니다.`}
         confirmLabel="숨기기"
         destructive
         onConfirm={(reason) => setPostHidden(report.postId, true, reason)}

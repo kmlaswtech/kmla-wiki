@@ -144,7 +144,7 @@ export default function TopicRoute({ loaderData }: Route.ComponentProps) {
             >
               r{discussion.revisionId}
             </Link>{" "}
-            판에 붙은 토론
+            판에 관한 토론
           </p>
         ) : null}
       </header>

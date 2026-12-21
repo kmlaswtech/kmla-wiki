@@ -5,6 +5,7 @@ import {
   LayoutList,
   Menu,
   MessagesSquare,
+  PenLine,
   ShieldAlert,
   Shuffle,
   Star,
@@ -41,7 +42,7 @@ const NAV_BUTTON = "relative shrink-0 text-muted-foreground coarse:h-9";
  * 모든 화면 위의 띠: 대문, 검색, 그리고 세 묶음.
  *   - 둘러보기(메뉴): 최근 변경, 최근 토론, 특수 기능, 무작위 문서
  *   - 알림(바로 가기)
- *   - 내 메뉴: 내 정보, 즐겨찾기, 관리(관리자만)
+ *   - 내 메뉴: 내 정보, 내 편집, 즐겨찾기, 관리(관리자만)
  * 좁은 화면에서는 두 줄이다. 첫 줄에 대문과 단추를, 둘째 줄에 검색창을 화면 폭 가득 둔다. 한 줄에
  * 모두 두면 검색창이 너무 좁아진다. 두 메뉴는 `☰` 하나로 합치고(묶음 사이에 줄을 긋는다), 알림은 읽지
  * 않은 수가 바로 보이게 밖에 둔다.
@@ -238,6 +239,7 @@ const BROWSE_ITEMS: NavItem[] = [
 function accountItems(status: MemberStatus, openReports: number): NavItem[] {
   return [
     { to: "/me", label: "내 정보", icon: User },
+    { to: "/me/edits", label: "내 편집", icon: PenLine },
     { to: "/favorites", label: "즐겨찾기", icon: Star },
     ...(status.isAdmin
       ? [

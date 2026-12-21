@@ -115,6 +115,20 @@ export interface RecentChange extends RevisionSummary {
   pageTitle: string;
 }
 
+/** 내 편집의 한 줄. `authorPseudonym`은 그 문서에서의 내 가명이다(관리자로 쓴 판은 관리자 이름). */
+export interface MyEdit extends RecentChange {
+  /** 그 문서의 현재 판인가. */
+  isCurrent: boolean;
+  /** 삭제된 문서의 판인가. 관리자에게만 온다. */
+  pageDeleted: boolean;
+}
+
+/** 내 편집의 합계. 목록과 같은 범위를 센다. */
+export interface MyEditTotals {
+  editCount: number;
+  pageCount: number;
+}
+
 export interface RevisionBody extends RevisionSummary {
   body: WikiDoc;
 }

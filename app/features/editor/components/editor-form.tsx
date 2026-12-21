@@ -483,7 +483,7 @@ export function EditorForm({
 
       {shelvedDraft ? (
         <DraftNotice
-          message="이 문서를 작성하던 임시 저장 내용이 있습니다."
+          message="이 문서에 임시 저장한 내용이 있습니다."
           action="임시 저장 내용 불러오기"
           onAction={() => {
             resetTo(shelvedDraft.body);
