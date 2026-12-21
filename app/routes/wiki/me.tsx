@@ -36,9 +36,6 @@ export default function MeRoute() {
               <p className="mt-1 text-muted-foreground">
                 사유: {status.ban.reason}
               </p>
-              <p className="mt-1 text-muted-foreground">
-                문서는 계속 읽을 수 있습니다.
-              </p>
             </>
           ) : (
             "가능"

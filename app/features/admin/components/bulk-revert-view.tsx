@@ -20,6 +20,7 @@ import {
   selectedRows,
   type BulkRevertOutcome,
   type BulkRevertRow,
+  type BulkRevertStatus,
 } from "../model/bulk-revert";
 import { describeAdminError } from "../model/log";
 import { InlineRevisionDiff } from "./inline-revision-diff";
@@ -89,7 +90,14 @@ export function BulkRevertView({
   const rows = markProcessed(loadedRows, processed);
   const selected = selectedRows(rows, overrides);
   const selectedIds = new Set(selected.map((row) => row.pageId));
-  const selectableCount = rows.filter(isSelectable).length;
+  // 세 묶음: 처리할 문서(고를 수 있음), 손으로 확인할 문서, 할 일이 없는 문서. 순서는 묶음 안에서
+  // 그대로다(기본 선택이 위에서부터 고른다).
+  const todoRows = rows.filter(isSelectable);
+  const checkRows = rows.filter(needsManualCheck);
+  const idleRows = rows.filter(
+    (row) => !isSelectable(row) && !needsManualCheck(row),
+  );
+  const revertCount = selected.filter((row) => row.status === "revert").length;
   const tooMany = selected.length > BULK_REVERT_MAX;
 
   function setChecked(pageId: number, checked: boolean) {
@@ -189,10 +197,12 @@ export function BulkRevertView({
           >
             오늘
           </Button>
+          {/* 지금 범위가 전체면 눌린 모양으로 보인다(꺼진 단추로 보이지 않게). */}
           <Button
             size="xs"
-            variant="outline"
-            disabled={moving || fromRevisionId === null}
+            variant={fromRevisionId === null ? "secondary" : "outline"}
+            aria-pressed={fromRevisionId === null}
+            disabled={moving}
             onClick={() => void moveStart(null)}
           >
             전체
@@ -222,130 +232,140 @@ export function BulkRevertView({
         </p>
       ) : null}
 
+      {/* 결과와 오류가 설명에 밀리지 않게 그 아래에 둔다. */}
+      <StatusLegend />
+
       {rows.length >= BULK_REVERT_PREVIEW_LIMIT ? (
         <p role="status" className="mb-3 text-sm">
           최근에 편집한 문서 {BULK_REVERT_PREVIEW_LIMIT}개까지 표시합니다.
           처리한 뒤 다음 문서를 확인할 수 있습니다.
         </p>
       ) : null}
-      {selectableCount > 0 ? (
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-          <span>
-            {selected.length}개 선택됨{" / "}선택 가능 {selectableCount}개
-          </span>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => setOverrides(new Map())}
-          >
-            모두 선택
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => setOverrides(clearSelection(rows))}
-          >
-            전체 선택 해제
-          </Button>
-          {selectableCount > BULK_REVERT_MAX ? (
-            <span className="text-muted-foreground">
-              목록 위에서부터 최대 {BULK_REVERT_MAX}개를 자동 선택합니다. 처리
-              후 다음 문서를 선택합니다.
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+
       {rows.length === 0 ? (
         <p className="py-6 text-center text-muted-foreground">
           선택한 범위에서 되돌릴 편집이 없습니다.
         </p>
       ) : (
-        <ul className="divide-y rounded-md border text-sm">
-          {rows.map((row) => {
-            const selectable = isSelectable(row);
-            const checked = selectedIds.has(row.pageId);
-            const open = expanded.has(row.pageId);
-            return (
-              <li key={row.pageId} className="px-3 py-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="checkbox"
-                    aria-label={`‘${row.pageTitle}’ 선택`}
-                    checked={checked}
-                    disabled={!selectable}
-                    onChange={(event) =>
-                      setChecked(row.pageId, event.target.checked)
-                    }
-                    className="size-4 accent-primary coarse:size-5"
-                  />
-                  <Link
-                    to={pageHref(row.pageTitle, "history")}
-                    className="font-medium text-primary hover:underline"
+        <div className="space-y-6 text-sm">
+          {/* 할 수 있는 일이 먼저다. 고를 수 없는 줄이 섞이면 처리할 문서가 목록 아래로 밀린다. */}
+          <section>
+            <h2 className="mb-2 text-base font-semibold">
+              처리할 문서 {todoRows.length}개
+            </h2>
+            {todoRows.length === 0 ? (
+              <p className="rounded-md border border-dashed px-3 py-6 text-center text-muted-foreground">
+                처리할 문서가 없습니다.
+              </p>
+            ) : (
+              <>
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => setOverrides(new Map())}
                   >
-                    {row.pageTitle}
-                  </Link>
-                  <StatusBadge row={row} />
-                  <span className="text-muted-foreground">
-                    편집 {row.editCount}개
-                  </span>
-                  {selectable ? (
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      className="ml-auto"
-                      aria-expanded={open}
-                      aria-label={
-                        open
-                          ? `${row.pageTitle} 바뀔 내용 접기`
-                          : `${row.pageTitle} 바뀔 내용 펼치기`
-                      }
-                      onClick={() => toggleExpanded(row.pageId)}
-                    >
-                      <ChevronDown
-                        className={
-                          open ? "rotate-180 transition" : "transition"
-                        }
-                      />
-                    </Button>
+                    기본 선택
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => setOverrides(clearSelection(rows))}
+                  >
+                    선택 해제
+                  </Button>
+                  {todoRows.length > BULK_REVERT_MAX ? (
+                    <span className="text-muted-foreground">
+                      목록 위에서부터 최대 {BULK_REVERT_MAX}개를 자동
+                      선택합니다. 처리 후 다음 문서를 선택합니다.
+                    </span>
                   ) : null}
                 </div>
-                <RowNote row={row} />
-                {open ? (
-                  <div className="pt-1">
-                    <InlineRevisionDiff
-                      pageId={row.pageId}
-                      beforeId={row.currentRevisionId}
-                      afterId={row.restoreRevisionId}
+                <ul className="divide-y rounded-md border">
+                  {todoRows.map((row) => (
+                    <BulkRevertItem
+                      key={row.pageId}
+                      row={row}
+                      checked={selectedIds.has(row.pageId)}
+                      onCheckedChange={(checked) =>
+                        setChecked(row.pageId, checked)
+                      }
+                      open={expanded.has(row.pageId)}
+                      onToggle={() => toggleExpanded(row.pageId)}
                     />
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+
+          {checkRows.length > 0 ? (
+            <section>
+              <h2 className="mb-1 text-base font-semibold">
+                직접 확인할 문서 {checkRows.length}개
+              </h2>
+              <p className="mb-2 text-xs text-muted-foreground">
+                자동으로 되돌릴 수 없습니다. 문서의 편집 기록에서 처리해 주세요.
+              </p>
+              <ul className="divide-y rounded-md border">
+                {checkRows.map((row) => (
+                  <BulkRevertItem key={row.pageId} row={row} />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {idleRows.length > 0 ? (
+            <details>
+              <summary className="cursor-pointer text-muted-foreground select-none hover:text-foreground">
+                할 일이 없는 문서 {idleRows.length}개 (이미 처리했거나 바뀔
+                내용이 없음)
+              </summary>
+              <ul className="mt-2 divide-y rounded-md border">
+                {idleRows.map((row) => (
+                  <BulkRevertItem
+                    key={row.pageId}
+                    row={row}
+                    // 건너뛴 문서는 이 화면이 처리한 것이 아니다.
+                    done={
+                      (processed.get(row.pageId) ?? "skipped") !== "skipped"
+                    }
+                  />
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button
-          variant="destructive"
-          disabled={selected.length === 0 || tooMany}
-          onClick={() => setConfirming(true)}
-        >
-          선택한 문서 {selected.length}개 적용
-        </Button>
-        {tooMany ? (
-          <span className="text-sm text-destructive">
-            한 번에 {BULK_REVERT_MAX}개까지 처리할 수 있습니다.
+      {/* 목록이 길어도 고른 수와 실행 단추가 늘 보이게 화면 아래에 붙인다. */}
+      {todoRows.length > 0 ? (
+        <div className="sticky bottom-0 z-10 mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-background py-3 text-sm">
+          <Button
+            variant="destructive"
+            disabled={selected.length === 0 || tooMany}
+            onClick={() => setConfirming(true)}
+          >
+            선택한 문서 {selected.length}개 처리
+          </Button>
+          <span className="text-muted-foreground">
+            {selected.length === 0
+              ? "문서를 선택해 주세요."
+              : `되돌리기 ${revertCount}개 · 삭제 ${selected.length - revertCount}개`}
           </span>
-        ) : null}
-      </div>
+          {tooMany ? (
+            <span className="text-destructive">
+              한 번에 {BULK_REVERT_MAX}개까지 처리할 수 있습니다.
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <ReasonDialog
         open={confirming}
         onOpenChange={setConfirming}
         title="일괄 되돌리기"
-        description={`선택한 문서 ${selected.length}개를 되돌리거나 삭제합니다. 새 판의 작성자는 내 관리자 이름(예: ‘관리자 B’)으로 표시되며, 관리 기록에도 그 이름으로 한 건 남습니다. 여러 문서가 동시에 변경되므로 기록을 보는 사람이 문서별 가명을 같은 작성자로 추정할 수 있습니다.`}
+        description={`선택한 문서 ${selected.length}개를 처리합니다(되돌리기 ${revertCount}개, 삭제 ${selected.length - revertCount}개). 새 판의 작성자는 내 관리자 이름(예: ‘관리자 B’)으로 표시되며, 관리 기록에도 그 이름으로 한 건 남습니다. 여러 문서가 동시에 변경되므로 기록을 보는 사람이 문서별 가명을 같은 작성자로 추정할 수 있습니다.`}
         confirmLabel="처리"
         destructive
         onConfirm={async (reason) => {
@@ -386,14 +406,110 @@ export function BulkRevertView({
   );
 }
 
-function StatusBadge({ row }: { row: BulkRevertRow }) {
-  switch (row.status) {
+/** 자동으로 되돌릴 수 없어 관리자가 편집 기록에서 직접 볼 줄. */
+function needsManualCheck(row: BulkRevertRow): boolean {
+  return row.status === "conflict" || row.status === "hidden";
+}
+
+/**
+ * 문서 한 줄. `onCheckedChange`를 주면 고를 수 있는 줄이고, 바뀔 내용을 펼쳐 볼 수 있다. 주지 않으면
+ * 상태만 보인다.
+ */
+function BulkRevertItem({
+  row,
+  checked = false,
+  onCheckedChange,
+  open = false,
+  onToggle,
+  done = false,
+}: {
+  row: BulkRevertRow;
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  open?: boolean;
+  onToggle?: () => void;
+  /** 이 화면에서 방금 처리한 문서다. */
+  done?: boolean;
+}) {
+  return (
+    <li className="px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {onCheckedChange ? (
+          <input
+            type="checkbox"
+            aria-label={`‘${row.pageTitle}’ 선택`}
+            checked={checked}
+            onChange={(event) => onCheckedChange(event.target.checked)}
+            className="size-4 accent-primary coarse:size-5"
+          />
+        ) : null}
+        <Link
+          to={pageHref(row.pageTitle, "history")}
+          className="font-medium text-primary hover:underline"
+        >
+          {row.pageTitle}
+        </Link>
+        <StatusBadge
+          status={row.status}
+          restore={`r${row.restoreRevisionId}`}
+          done={done}
+        />
+        <span className="text-muted-foreground">편집 {row.editCount}개</span>
+        {onToggle ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="ml-auto"
+            aria-expanded={open}
+            aria-label={
+              open
+                ? `${row.pageTitle} 바뀔 내용 접기`
+                : `${row.pageTitle} 바뀔 내용 펼치기`
+            }
+            onClick={onToggle}
+          >
+            바뀔 내용
+            <ChevronDown
+              className={open ? "rotate-180 transition" : "transition"}
+            />
+          </Button>
+        ) : null}
+      </div>
+      <RowNote row={row} indent={onCheckedChange !== undefined} />
+      {open ? (
+        <div className="pt-1">
+          <InlineRevisionDiff
+            pageId={row.pageId}
+            beforeId={row.currentRevisionId}
+            afterId={row.restoreRevisionId}
+          />
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * 줄의 상태. 할 일("되돌리기", "문서 삭제")과 이미 그런 것("이미 삭제됨")을 말로 구분한다. 둘 다
+ * "삭제"로 쓰면 무엇이 실행되는지 헷갈린다.
+ */
+function StatusBadge({
+  status,
+  restore,
+  done = false,
+}: {
+  status: BulkRevertStatus;
+  /** 돌아갈 판의 이름("r15"). 설명에서는 "앞 판"처럼 쓴다. */
+  restore: string;
+  /** 이 화면에서 방금 처리했다. */
+  done?: boolean;
+}) {
+  switch (status) {
     case "revert":
-      return (
-        <Badge variant="secondary">r{row.restoreRevisionId}로 되돌림</Badge>
-      );
+      return <Badge variant="secondary">{restore}로 되돌리기</Badge>;
     case "delete":
-      return <Badge variant="destructive">삭제</Badge>;
+      return <Badge variant="destructive">문서 삭제</Badge>;
     case "same":
       return <Badge variant="outline">변경 없음</Badge>;
     case "clean":
@@ -403,25 +519,94 @@ function StatusBadge({ row }: { row: BulkRevertRow }) {
     case "conflict":
       return <Badge variant="outline">충돌</Badge>;
     case "deleted":
-      return <Badge variant="outline">삭제됨</Badge>;
+      return (
+        <Badge variant="outline">{done ? "삭제 완료" : "이미 삭제됨"}</Badge>
+      );
     case "reverted":
       return <Badge variant="outline">되돌리기 완료</Badge>;
   }
 }
 
-/** 줄 아래의 안내. 관리자가 손으로 할 일이 있으면 알린다. */
-function RowNote({ row }: { row: BulkRevertRow }) {
+/** 설명에 보일 배지와 그 문서가 어떻게 처리되는지. 목록의 묶음과 같은 순서다. */
+const LEGEND: {
+  status: BulkRevertStatus;
+  done?: boolean;
+  text: string;
+}[] = [
+  {
+    status: "revert",
+    text: "작성자의 편집을 걷어 내고, 그 앞 판의 내용으로 새 판을 씁니다. 배지의 번호가 돌아갈 판입니다.",
+  },
+  {
+    status: "delete",
+    text: "작성자가 만든 문서라 돌아갈 판이 없습니다. 문서를 삭제합니다. 관리자는 나중에 복구할 수 있습니다.",
+  },
+  {
+    status: "conflict",
+    text: "작성자의 편집 뒤에 다른 사람이 편집했습니다. 처리하지 않습니다. 편집 기록에서 직접 고쳐 주세요.",
+  },
+  {
+    status: "hidden",
+    text: "돌아갈 판이 숨긴 판입니다. 숨긴 내용이 다시 공개되지 않게 처리하지 않습니다.",
+  },
+  {
+    status: "same",
+    text: "되돌려도 본문이 같습니다(이동만 했거나 작성자가 스스로 되돌림). 할 일이 없습니다.",
+  },
+  {
+    status: "clean",
+    text: "다른 사람이 이미 작성자의 편집 앞 내용으로 되돌렸습니다. 할 일이 없습니다.",
+  },
+  { status: "deleted", text: "이미 삭제된 문서입니다. 할 일이 없습니다." },
+  { status: "reverted", text: "이 화면에서 방금 되돌렸습니다." },
+  { status: "deleted", done: true, text: "이 화면에서 방금 삭제했습니다." },
+];
+
+/** 가능한 배지를 모두 보이고, 배지마다 무엇이 실행되는지 적는다. */
+function StatusLegend() {
+  return (
+    <details open className="mb-4 rounded-md border px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-medium select-none">
+        배지 설명
+      </summary>
+      <dl className="mt-2 space-y-1.5">
+        {LEGEND.map((item) => (
+          <div
+            key={`${item.status}${item.done ? "-done" : ""}`}
+            className="gap-2 sm:flex sm:items-baseline"
+          >
+            <dt className="shrink-0 sm:w-36">
+              <StatusBadge
+                status={item.status}
+                restore="r번호"
+                done={item.done}
+              />
+            </dt>
+            <dd className="text-muted-foreground">{item.text}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-xs text-muted-foreground">
+        ‘되돌리기’와 ‘문서 삭제’만 선택할 수 있습니다. 선택한 문서만 처리합니다.
+      </p>
+    </details>
+  );
+}
+
+/**
+ * 줄 아래의 안내. 관리자가 손으로 할 일이 있으면 알린다. 모든 삭제 줄에 같은 말("복구할 수 있다")은
+ * 배지 설명(`StatusLegend`)에 한 번만 둔다.
+ */
+function RowNote({ row, indent }: { row: BulkRevertRow; indent: boolean }) {
   const notes: string[] = [];
   if (row.status === "conflict") {
     notes.push(
       "작성자의 편집 뒤에 다른 편집이 있습니다. 편집 기록에서 확인해 주세요.",
     );
   }
-  if (row.status === "delete") {
+  if (row.status === "delete" && row.moveLeftover) {
     notes.push(
-      row.moveLeftover
-        ? "문서 이동 시 이전 제목에 남긴 넘겨주기입니다. 이동으로 대체할 수 있어 자동 선택에서 제외합니다."
-        : "이 사람이 만든 문서입니다. 삭제한 뒤에도 관리자는 복구할 수 있습니다.",
+      "문서 이동 시 이전 제목에 남긴 넘겨주기입니다. 이동으로 대체할 수 있어 자동 선택에서 제외합니다.",
     );
   }
   if (row.status === "hidden") {
@@ -441,6 +626,14 @@ function RowNote({ row }: { row: BulkRevertRow }) {
   }
   if (notes.length === 0) return null;
   return (
-    <p className="mt-1 pl-6 text-xs text-muted-foreground">{notes.join(" ")}</p>
+    <p
+      className={
+        indent
+          ? "mt-1 pl-6 text-xs text-muted-foreground"
+          : "mt-1 text-xs text-muted-foreground"
+      }
+    >
+      {notes.join(" ")}
+    </p>
   );
 }
