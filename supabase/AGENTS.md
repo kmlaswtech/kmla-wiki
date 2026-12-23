@@ -25,7 +25,7 @@
 | `21-pages`              | 문서·판·블록·가명·참조 테이블, 제목 도우미, 쓰기 내부 함수(`write_revision` 등), 판 본문 읽기(`body`)    |
 | `22-page-rpc`           | 문서 읽기·저장·이동·되돌리기·검색 RPC                                                                    |
 | `23-my-edits`           | 내 편집: 내가 쓴 판 목록과 합계                                                                          |
-| `30-redirects`          | 넘겨주기 본문 규칙과 점검(`redirect_issues`)                                                             |
+| `30-redirects`          | 넘겨주기 본문 규칙과 점검(`redirect_issues`), 넘겨주기 삭제(`remove_redirect`)                           |
 | `40-admin`              | 관리자 지정·해제·목록, 관리 기록, 관리 파일이 함께 쓰는 도우미(`require_admin` 등)                       |
 | `41-bans`               | 차단·기간 바꾸기·해제, 차단 내역(`ban_log`)                                                              |
 | `42-author-edits`       | 같은 사람 편집 조회 허가와 조회, 일괄 되돌리기                                                           |

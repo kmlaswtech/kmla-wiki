@@ -669,6 +669,14 @@ export type Database = {
         Args: { p_height: number; p_image_id: string; p_width: number }
         Returns: undefined
       }
+      remove_redirect: {
+        Args: {
+          p_base_revision_id: number
+          p_summary?: string
+          p_title: string
+        }
+        Returns: undefined
+      }
       rename_discussion: {
         Args: { p_discussion_id: number; p_title: string }
         Returns: undefined

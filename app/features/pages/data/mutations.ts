@@ -72,3 +72,21 @@ export async function movePage(input: {
     ),
   );
 }
+
+/**
+ * 넘겨주기 문서를 없앤다. 그 이름은 없는 문서가 된다. 본문이 있던 적이 있는 문서는 서버가
+ * 거절한다(WK015 `history`).
+ */
+export async function removeRedirect(input: {
+  title: string;
+  baseRevisionId: number | null;
+  summary: string;
+}): Promise<void> {
+  unwrap(
+    await getSupabase().rpc("remove_redirect", {
+      p_title: input.title,
+      p_base_revision_id: input.baseRevisionId as number,
+      p_summary: input.summary,
+    }),
+  );
+}
