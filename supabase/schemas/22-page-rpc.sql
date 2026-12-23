@@ -38,7 +38,8 @@ begin
   if v_page.id is not null and p_follow_redirect and p_revision_id is null then
     v_seen := array[v_page.id];
     for hop in 1..3 loop
-      exit when v_page.redirect_key is null;
+      -- 삭제된 넘겨주기는 따라가지 않는다(관리자에게만 보인다).
+      exit when v_page.redirect_key is null or v_page.deleted_at is not null;
       -- 삭제된 문서는 없는 문서로 친다(관리자에게는 RLS가 삭제된 문서도 보여 준다).
       select * into v_target from public.pages as page
       where page.title_key = v_page.redirect_key and page.deleted_at is null;
@@ -212,12 +213,7 @@ begin
     for update;
     if v_taken.id is not null then
       if v_taken.redirect_key is distinct from v_old_key
-         or exists (
-           select 1 from public.revisions as revision
-           join private.blocks as head on head.id = revision.head_id
-           where revision.page_id = v_taken.id
-             and coalesce(head.body -> 'attrs' ->> 'redirect', '') = ''
-         )
+         or not private.is_bare_redirect(v_taken.id)
          or ((v_taken.protection = 'admin' or v_taken.deleted_at is not null)
              and not private.is_admin()) then
         raise exception 'title already exists' using errcode = 'WK009';
@@ -559,6 +555,16 @@ begin
       -- 같은 제목을 다른 사람이 방금 만들었다.
       raise exception 'edit conflict' using errcode = 'WK001';
     end;
+  elsif v_page.deleted_at is not null
+        and private.is_removed_redirect(v_page)
+        and (p_base_revision_id is null or p_base_revision_id = v_page.current_revision_id) then
+    -- 지운 넘겨주기의 자리에 새로 쓴다. 문서 행을 다시 써서 판 기록이 이어진다. 회원에게는 없는
+    -- 문서라 기준 판이 없고, 삭제된 문서를 보는 관리자는 삭제 판을 기준으로 보낸다.
+    if private.doc_is_empty(v_body) then
+      raise exception 'nothing to save' using errcode = 'WK007';
+    end if;
+    update public.pages set deleted_at = null, title = v_title where id = v_page.id
+    returning * into v_page;
   else
     perform private.check_page_writable(v_page);
     if v_page.current_revision_id is distinct from p_base_revision_id then

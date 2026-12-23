@@ -231,6 +231,85 @@ select lives_ok($$select * from public.move_page('귀가', '귀가 시간')$$,
   'an admin can');
 select logout();
 
+-- ── 넘겨주기 삭제 ────────────────────────────────────────────────────────────
+select pg_temp.forget_recent_writes();
+select login(:alice);
+select * from public.save_revision('급식', null, wiki('급식 본문'));
+select page_id as meal_alias_id, revision_id as meal_alias_rev
+from public.save_revision('밥', null, wiki('#넘겨주기 [[급식]]')) \gset
+
+select throws_ok(format($$select public.remove_redirect('밥', %s)$$, :meal_alias_rev - 1),
+  'WK001', null, 'removing a redirect needs the current revision');
+select throws_ok(
+  format($$select public.remove_redirect('급식', %s)$$,
+    (select current_revision_id from public.pages where title = '급식')),
+  'WK015', 'not a redirect', 'a normal page cannot be removed this way');
+-- 문서를 넘겨주기로 바꾼 뒤 없애는 두 단계로 일반 문서를 삭제할 수 없다.
+select throws_ok(
+  format($$select public.remove_redirect('귀가 신청', %s)$$,
+    (select current_revision_id from public.pages where title = '귀가 신청')),
+  'WK015', 'redirect with earlier content', 'a redirect with earlier content cannot be removed');
+
+select lives_ok(format($$select public.remove_redirect('밥', %s, '안 쓰는 이름')$$, :meal_alias_rev),
+  'a member can remove a redirect');
+select is(public.get_page_view('밥') ->> 'found', 'false',
+  'the removed redirect is a missing page to members');
+select is_empty($$select 1 from public.pages where title = '밥'$$,
+  'and its row is hidden from them');
+select logout();
+select is(
+  (select revision.kind || ':' || revision.summary from public.pages as page
+   join public.revisions as revision on revision.id = page.current_revision_id
+   where page.id = :meal_alias_id and page.deleted_at is not null),
+  'delete:안 쓰는 이름', 'the removal is kept as a delete revision for admins');
+
+-- 그 제목은 빈 자리다. 새 문서를 쓰면 같은 문서 행이 이어진다.
+select login(:bob);
+select is((select page_id from public.save_revision('밥', null, wiki('밥 본문'))), :meal_alias_id::bigint,
+  'another member can write a new page at the removed title');
+select is((select redirect_target from public.pages where title = '밥'), null,
+  'and it is a normal page again');
+
+-- 이동은 빈 자리로 치지 않는다(자리에 있던 삭제 기록이 지워진다).
+select page_id as lunch_alias_id, revision_id as lunch_alias_rev
+from public.save_revision('점심', null, wiki('#넘겨주기 [[급식]]')) \gset
+select public.remove_redirect('점심', :lunch_alias_rev);
+select * from public.save_revision('중식', null, wiki('중식 본문'));
+select throws_ok($$select * from public.move_page('중식', '점심', false)$$, 'WK009', null,
+  'a member cannot move a page onto a removed redirect');
+select logout();
+
+-- 관리자에게는 삭제된 넘겨주기가 보인다. 따라가지 않고, 삭제 판을 기준으로 써도 자리가 되살아난다.
+select login(:admin);
+select is(public.get_page_view('점심') ->> 'title', '점심',
+  'an admin is not redirected by a removed redirect');
+select lives_ok(
+  format($$select * from public.save_revision('점심', %s, wiki('점심 본문'))$$,
+    (select current_revision_id from public.pages where id = :lunch_alias_id)),
+  'an admin can write at the removed title from the delete revision');
+select is((select deleted_at from public.pages where id = :lunch_alias_id), null,
+  'and the page is no longer deleted');
+select logout();
+select login(:bob);
+
+-- 보호된 넘겨주기는 관리자만 없애고, 없앤 뒤에도 빈 자리가 아니다.
+select page_id as guarded_alias_id, revision_id as guarded_alias_rev
+from public.save_revision('석식', null, wiki('#넘겨주기 [[급식]]')) \gset
+select logout();
+update public.pages set protection = 'admin' where id = :guarded_alias_id;
+select login(:bob);
+select throws_ok(format($$select public.remove_redirect('석식', %s)$$, :guarded_alias_rev),
+  'WK003', null, 'a member cannot remove a protected redirect');
+select logout();
+select login(:admin);
+select lives_ok(format($$select public.remove_redirect('석식', %s)$$, :guarded_alias_rev),
+  'an admin can');
+select logout();
+select login(:bob);
+select throws_ok($$select * from public.save_revision('석식', null, wiki('석식 본문'))$$,
+  'WK008', null, 'a protected title stays taken after its redirect is removed');
+select logout();
+
 -- ── 특수 기능: 손볼 넘겨주기 ─────────────────────────────────────────────────
 select login(:alice);
 select set_eq(

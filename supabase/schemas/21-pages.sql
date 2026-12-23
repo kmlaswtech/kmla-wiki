@@ -612,6 +612,57 @@ $function$;
 
 REVOKE ALL ON FUNCTION "private"."check_page_writable"(public.pages) FROM PUBLIC;
 
+-- 문서의 모든 판이 본문·분류가 없는 넘겨주기인가. 이런 문서는 없애도 잃는 글이 없다. 넘겨주기 본문
+-- 규칙(`check_redirect_body`) 이전에는 넘겨주기에 본문이 붙을 수 있었으므로 블록도 본다.
+CREATE OR REPLACE FUNCTION private.is_bare_redirect (
+  p_page_id bigint
+)
+  RETURNS boolean
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+  select not exists (
+    select 1 from public.revisions as revision
+    join private.blocks as head on head.id = revision.head_id
+    where revision.page_id = p_page_id
+      and (coalesce(head.body -> 'attrs' ->> 'redirect', '') = ''
+           or coalesce(jsonb_array_length(head.body -> 'attrs' -> 'categories'), 0) > 0
+           or (head.body -> 'attrs') ? 'profile'
+           or exists (
+             select 1 from private.blocks as block
+             where block.id = any(revision.block_ids)
+               and (block.body ->> 'type' <> 'paragraph' or block.body ? 'content')
+           ))
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION "private"."is_bare_redirect"(bigint) FROM PUBLIC;
+
+-- 지운 넘겨주기인가(`remove_redirect`, 관리자의 `delete_page`). 그 제목은 빈 자리로 친다. 누구나 새
+-- 문서를 쓸 수 있다(`save_revision`). 본문이 있던 적이 없는 넘겨주기만 해당한다. 그래서 삭제된 글이
+-- 다시 보이는 일이 없다. 관리자가 제목을 막으려면 삭제하기 전에 보호한다.
+--
+-- 이동(`move_page`)은 빈 자리로 치지 않는다. 이동은 자리에 있던 문서 행을 지우므로, 회원이 삭제
+-- 기록을 없앨 수 있게 된다. 옮겨 오려면 먼저 그 이름을 다른 이름으로 다시 더한다.
+CREATE OR REPLACE FUNCTION private.is_removed_redirect (
+  p_page public.pages
+)
+  RETURNS boolean
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+  select p_page.deleted_at is not null
+    and p_page.redirect_key is not null
+    and p_page.protection = 'open'
+    and private.is_bare_redirect(p_page.id);
+$function$;
+
+REVOKE ALL ON FUNCTION "private"."is_removed_redirect"(public.pages) FROM PUBLIC;
+
 -- 판의 본문. PostgREST가 `revisions`의 계산 열로 보여 준다(`select=id,body`). 넘겨받은 행을 믿지 않고
 -- id로 다시 읽으며, `revisions_select`·`pages_select` 정책과 같은 조건을 본다. definer라서 RLS가 걸리지
 -- 않기 때문이다. 두 정책을 바꾸면 여기도 바꾼다.

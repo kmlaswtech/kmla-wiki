@@ -209,3 +209,58 @@ end;
 $function$;
 
 REVOKE ALL ON FUNCTION "private"."settle_redirect_body"(text, jsonb) FROM PUBLIC;
+
+-- 넘겨주기 문서를 없앤다. 회원이 한다. 문서를 삭제 상태로 두고 삭제 판을 남기므로 관리자는 누가
+-- 지웠는지 보고 복구할 수 있다. 그 제목은 빈 자리가 된다(`private.is_removed_redirect`).
+--
+-- 본문이 있던 적이 없는 넘겨주기만 없앤다(WK015 `history`). 아니면 문서를 넘겨주기로 바꾼 뒤
+-- 없애는 두 단계로 회원이 일반 문서를 삭제할 수 있다. 그런 문서는 예전 판으로 되돌린다.
+-- WK015 `not-redirect`는 넘겨주기가 아닌 문서다.
+CREATE OR REPLACE FUNCTION public.remove_redirect (
+  p_title            text,
+  p_base_revision_id bigint,
+  p_summary          text   DEFAULT ''::text
+)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  v_member_id bigint := private.require_editor();
+  v_page public.pages;
+  v_body jsonb;
+begin
+  select * into v_page from public.pages as page
+  where page.title_key = private.title_key(p_title)
+  for update;
+  if v_page.id is null or v_page.deleted_at is not null then
+    raise exception 'page not found' using errcode = 'WK006';
+  end if;
+  perform private.check_page_writable(v_page);
+  if v_page.current_revision_id is distinct from p_base_revision_id then
+    raise exception 'edit conflict' using errcode = 'WK001';
+  end if;
+  if v_page.redirect_key is null then
+    raise exception 'not a redirect' using errcode = 'WK015', detail = 'not-redirect';
+  end if;
+  if not private.is_bare_redirect(v_page.id) then
+    raise exception 'redirect with earlier content' using errcode = 'WK015', detail = 'history';
+  end if;
+
+  v_body := private.revision_body(v_page.current_revision_id);
+  perform private.check_write_limits(v_member_id, v_body, p_summary);
+  perform private.write_revision(v_page.id, v_member_id, v_body, p_summary, 'delete');
+  update public.pages set deleted_at = now() where id = v_page.id;
+end;
+$function$;
+
+GRANT EXECUTE ON FUNCTION "public"."remove_redirect"(text, bigint, text) TO "authenticated";
+
+GRANT EXECUTE ON FUNCTION "public"."remove_redirect"(text, bigint, text) TO "service_role";
+
+REVOKE ALL ON FUNCTION "public"."remove_redirect"(text, bigint, text) FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."remove_redirect"(text, bigint, text) TO "postgres";
+
+REVOKE ALL ON FUNCTION "public"."remove_redirect"(text, bigint, text) FROM PUBLIC, "anon";

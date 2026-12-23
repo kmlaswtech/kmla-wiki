@@ -19,6 +19,7 @@ import {
 import {
   describeWriteError,
   REDIRECT_MESSAGE,
+  removeRedirect,
   resolveRedirect,
   saveRevision,
   WRITE_ERROR,
@@ -29,6 +30,14 @@ import { useDebouncedValue } from "~/shared/hooks/use-debounced-value";
 import { cn } from "~/shared/lib/utils";
 import { isWikiError } from "~/shared/supabase/errors";
 import { Button } from "~/shared/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/shared/ui/dialog";
 import { Input } from "~/shared/ui/input";
 import { Label } from "~/shared/ui/label";
 import { Spinner } from "~/shared/ui/spinner";
@@ -72,6 +81,7 @@ export function RedirectForm({
   const [value, setValue] = useState(savedTarget);
   const [summary, setSummary] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const check = useTargetCheck(value, target.title);
 
@@ -83,6 +93,27 @@ export function RedirectForm({
       : null;
   // 대상이 같아도 저장된 본문이 넘겨주기 모양이 아니면(규칙 이전에 본문이 붙은 것) 저장해 정리한다.
   const canSave = body !== null && !sameDoc(body, base.body) && !saving;
+
+  /** 저장·삭제가 실패했다. 충돌이면 최신 판을 새 기준으로 삼아 확인 뒤 다시 하게 한다. */
+  async function showFailure(caught: unknown) {
+    if (await loginOnExpiry(caught)) return;
+    if (isWikiError(caught, WRITE_ERROR.conflict)) {
+      // 쓴 대상은 그대로 둔다.
+      const latest = await loadLatest(target.title).catch(() => null);
+      if (latest) setBase({ revisionId: latest.revisionId, body: latest.body });
+      setError(
+        latest
+          ? `편집 중에 문서가 변경되었습니다. ${
+              latest.body.attrs?.redirect
+                ? `현재 연결 문서 ‘${latest.body.attrs.redirect}’를`
+                : "변경 내용을"
+            } 확인한 뒤 다시 시도해 주세요.`
+          : "편집 중에 문서가 변경되었습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.",
+      );
+      return;
+    }
+    setError(describeWriteError(caught));
+  }
 
   async function save() {
     if (body === null || !canSave) return;
@@ -99,26 +130,29 @@ export function RedirectForm({
       clearDraft(key, null);
       await navigate(redirectPageHref(saved.title));
     } catch (caught) {
-      if (await loginOnExpiry(caught)) return;
-      if (isWikiError(caught, WRITE_ERROR.conflict)) {
-        // 최신 판을 새 기준으로 삼는다. 쓴 대상은 그대로 두어 확인 뒤 다시 저장하게 한다.
-        const latest = await loadLatest(target.title).catch(() => null);
-        if (latest)
-          setBase({ revisionId: latest.revisionId, body: latest.body });
-        setError(
-          latest
-            ? `편집 중에 문서가 변경되었습니다. ${
-                latest.body.attrs?.redirect
-                  ? `현재 연결 문서 ‘${latest.body.attrs.redirect}’를`
-                  : "변경 내용을"
-              } 확인한 뒤 다시 저장해 주세요.`
-            : "편집 중에 문서가 변경되었습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.",
-        );
-        return;
-      }
-      setError(describeWriteError(caught));
+      await showFailure(caught);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function remove() {
+    setSaving(true);
+    setError(null);
+    try {
+      await removeRedirect({
+        title: target.title,
+        baseRevisionId: base.revisionId,
+        summary,
+      });
+      // 본문 편집기에서 쓰던 임시 저장은 남긴다. 그 이름에 새 문서를 쓸 때 다시 쓸 수 있다.
+      // 이제 없는 문서다. 넘겨주기 보기 주소가 아니라 그 이름의 주소로 간다.
+      await navigate(pageHref(target.title));
+    } catch (caught) {
+      await showFailure(caught);
+    } finally {
+      setSaving(false);
+      setConfirmingRemove(false);
     }
   }
 
@@ -197,7 +231,54 @@ export function RedirectForm({
         >
           {savedTarget === "" ? "본문 편집으로 돌아가기" : "일반 문서로 바꾸기"}
         </Button>
+        {savedTarget === "" ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            className="text-destructive"
+            disabled={saving}
+            onClick={() => setConfirmingRemove(true)}
+          >
+            넘겨주기 삭제
+          </Button>
+        )}
       </div>
+
+      <Dialog
+        open={confirmingRemove}
+        onOpenChange={(open) => {
+          if (!open && !saving) setConfirmingRemove(false);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>넘겨주기를 삭제할까요?</DialogTitle>
+            <DialogDescription className="break-keep">
+              ‘{target.title}’ 이름으로 들어와도 ‘{savedTarget}’ 문서로 넘어가지
+              않습니다. 이 이름은 없는 문서가 되고, 새 문서를 만들 수 있습니다.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => setConfirmingRemove(false)}
+            >
+              취소
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={saving}
+              onClick={() => void remove()}
+            >
+              {saving ? <Spinner /> : null}
+              삭제
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </form>
   );
 }
