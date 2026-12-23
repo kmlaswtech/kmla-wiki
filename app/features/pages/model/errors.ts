@@ -46,6 +46,10 @@ export const REDIRECT_MESSAGE: Record<string, string> = {
   broken: "넘겨주기가 연결하는 문서가 없습니다. 다른 문서를 선택해 주세요.",
   loop: "넘겨주기가 순환합니다. 다른 문서를 선택해 주세요.",
   target: "연결할 문서 제목에는 [ ] { } | # < > 문자를 사용할 수 없습니다.",
+  // 넘겨주기 삭제(`remove_redirect`)가 거절하는 것.
+  history:
+    "본문이 있던 문서는 삭제할 수 없습니다. 기록에서 이전 판으로 되돌리거나 일반 문서로 바꿔 주세요.",
+  "not-redirect": "넘겨주기 문서가 아닙니다.",
 };
 
 const INVALID_BODY_MESSAGE: Record<string, string> = {

@@ -11,7 +11,12 @@ export {
 export { RevertDialog } from "./components/revert-dialog";
 export { RevisionList } from "./components/revision-list";
 export { TextChange } from "./components/text-change";
-export { movePage, revertPage, saveRevision } from "./data/mutations";
+export {
+  movePage,
+  removeRedirect,
+  revertPage,
+  saveRevision,
+} from "./data/mutations";
 export {
   findExactTitle,
   getMyEditTotals,
